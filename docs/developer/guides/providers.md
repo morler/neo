@@ -103,6 +103,39 @@ In the TUI, `/model` opens a model picker. It changes the active model for the c
 
 `/provider` opens a provider picker. Choosing a provider builds it through the same code path as startup, so a missing API key or an incomplete `neo login` fails the switch with the provider's own error and the running backend stays where it was. On success the switch applies to the coordinator and to a subagent runner that follows it, and Neo rewrites `provider:` and `model:` in the config file it loaded. When that config came from embedded defaults, the rewritten file is created at `~/.neo/config.yaml`; everything else in the file is preserved, including comments and custom provider declarations.
 
+## Adapter Conformance
+
+Add new adapters to the shared contract table in
+`internal/llm/llmtest/conformance`. Give the adapter an in-process HTTP transport
+and describe its wire fields and response fixtures; do not make real provider
+requests or require real credentials. The suite drives the actual adapter and,
+where the behavior belongs to the core loop, the actual agent and compactor.
+
+| Contract | Required behavior |
+| --- | --- |
+| Tool round trip | Decode a tool call, execute it once, and send back its paired result. A zero-argument call replays an empty JSON object, not null or a missing field. |
+| Empty tool stop | A wire-level tool stop with no call fails with `agent.ErrMissingToolCall` after one request. This case is inapplicable where the protocol has no separate tool stop (Gemini and Responses); zero-argument replay still runs there. |
+| Unknown stop reason | Fail after one request, not a successful end turn or a retry. A reason forwarded to the agent must surface `agent.ErrUnexpectedStopReason`; Gemini may reject the wire reason before it reaches the agent. |
+| Aggregated usage | Report the sum of input, output, cache write, and cache read counts from the answer and the compaction request, each counted once. |
+| Cache partition | Preserve reported cache reads and writes, subtract them from inclusive prompt counts, and leave unreported counters at zero. |
+| Image input | Forward inline image data and its MIME type in the protocol's input format. |
+| Reasoning effort | Anthropic and Gemini map named effort to token budgets. OpenAI-style protocols forward backend-specific values rather than choosing a budget or default; unset effort is omitted. |
+
+Run the suite with `go test ./internal/llm/llmtest/conformance -v`. It is also part
+of `go test ./...`. The verbose output names the adapter and contract for each
+result. The default run recognizes two specific existing deviations so it can
+still guard against new regressions without changing production adapters:
+
+- OpenAI Responses (API key and Codex) and Chat Completions (including OpenRouter
+  and custom) currently normalize an unfamiliar stop reason to a successful
+  end turn instead of reporting an error.
+- Chat Completions, OpenRouter, and custom currently ignore reported cache
+  read/write fields and return the inclusive prompt total as input.
+
+Set `NEO_CONFORMANCE_STRICT=1` to make those cases fail as well. Only the
+observed failure shapes are allowed by default; other failures and unexpected
+passes fail the test so the table cannot silently grow stale.
+
 ## What To Be Careful About
 
 - Provider adapters should translate, not decide product behavior.
