@@ -7,6 +7,7 @@ import (
 	"math"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -212,23 +213,23 @@ func runArgs(r *engine.Realm, args []engine.Value) ([]string, time.Duration, str
 			}
 			dir, hasCwd = text, true
 		}
-		named, present := options["timeout"]
-		if !present || named == nil {
+		key, named, present := runTimeoutOption(options)
+		if !present {
 			// A caller that named only a directory still asked for a program to
 			// run. Accepting it is the measured failure from #139, and the
 			// default timeout already bounds the call.
 			if hasCwd {
 				return argv, timeout, dir, nil
 			}
-			return nil, timeout, "", errors.New(runTimeoutShapeHint)
+			return nil, timeout, "", runOptionsError(options)
 		}
-		seconds, err := runSeconds(named)
+		seconds, err := runSeconds(key, named)
 		if err != nil {
 			return nil, timeout, "", err
 		}
 		return argv, seconds, dir, nil
 	}
-	seconds, err := runSeconds(raw)
+	seconds, err := runSeconds("timeout", raw)
 	if err != nil {
 		return nil, timeout, "", err
 	}
@@ -252,17 +253,56 @@ func (s Script) runDir(dir string) string {
 	return filepath.Join(s.CWD, dir)
 }
 
+// runTimeoutKeys are the object keys run() reads as a timeout, in precedence
+// order. The second is the name the tool description uses, the first is what
+// earlier versions read; both are accepted so a caller that followed either
+// spelling is not told its number is the problem (#153).
+var runTimeoutKeys = []string{"timeout", "timeoutSeconds"}
+
+// runTimeoutOption returns the key the caller used, its value, and whether the
+// object named a usable timeout at all. A nil value counts as absent, so
+// {timeout: null, timeoutSeconds: 5} still runs with 5 seconds.
+func runTimeoutOption(options map[string]any) (string, any, bool) {
+	for _, key := range runTimeoutKeys {
+		if v, present := options[key]; present && v != nil {
+			return key, v, true
+		}
+	}
+	return "", nil, false
+}
+
+// runOptionsError names what the object may hold. A caller that spelled the
+// timeout differently needs that list; reporting "not a number of seconds"
+// instead sends it to rewrite a value that was never wrong.
+func runOptionsError(options map[string]any) error {
+	unknown := make([]string, 0, len(options))
+	for key := range options {
+		if key == "cwd" || slices.Contains(runTimeoutKeys, key) {
+			continue
+		}
+		unknown = append(unknown, key)
+	}
+	if len(unknown) == 0 {
+		return errors.New(runTimeoutShapeHint("timeout"))
+	}
+	slices.Sort(unknown)
+	return fmt.Errorf("%s; run()'s options object takes cwd, timeout or timeoutSeconds, got %s",
+		runTimeoutShapeHint("timeout"), strings.Join(unknown, ", "))
+}
+
 // runTimeoutShapeHint names both accepted spellings. An error that only says
 // "got map[string]interface {}" leaves the script to guess the convention, and
 // the guess is what cost the calls in the first place.
-const runTimeoutShapeHint = `run's timeout must be a number of seconds: write run(["prog", "arg"], 10) or run(["prog", "arg"], {timeout: 10})`
+func runTimeoutShapeHint(key string) string {
+	return fmt.Sprintf(`run's %s must be a number of seconds: write run(["prog", "arg"], 10) or run(["prog", "arg"], {%s: 10})`, key, key)
+}
 
 // runSeconds reads run()'s timeout without demanding one Go type. A script that
 // writes 10 and one that writes 10.5 mean the same thing; rejecting the integer
 // spelling cost three calls in a measured run, so every numeric shape a JS
 // number can arrive in is accepted. The ceiling is the script's own timeout,
 // which already bounds the call.
-func runSeconds(v any) (time.Duration, error) {
+func runSeconds(key string, v any) (time.Duration, error) {
 	var seconds float64
 	switch n := v.(type) {
 	case float64:
@@ -276,14 +316,14 @@ func runSeconds(v any) (time.Duration, error) {
 	case string:
 		parsed, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
 		if err != nil {
-			return 0, fmt.Errorf("%s, got %q", runTimeoutShapeHint, n)
+			return 0, fmt.Errorf("%s, got %q", runTimeoutShapeHint(key), n)
 		}
 		seconds = parsed
 	default:
-		return 0, fmt.Errorf("%s, got %T", runTimeoutShapeHint, v)
+		return 0, fmt.Errorf("%s, got %T", runTimeoutShapeHint(key), v)
 	}
 	if math.IsNaN(seconds) || seconds <= 0 {
-		return 0, fmt.Errorf("run's timeout must be a positive number of seconds, got %v", v)
+		return 0, fmt.Errorf("run's %s must be a positive number of seconds, got %v", key, v)
 	}
 	// Clamp before converting: a Duration counts nanoseconds in an int64, so a
 	// large number of seconds would overflow into a deadline that is already past.
@@ -292,7 +332,7 @@ func runSeconds(v any) (time.Duration, error) {
 	}
 	d := time.Duration(seconds * float64(time.Second))
 	if d <= 0 {
-		return 0, fmt.Errorf("run's timeout is too small to start a program, got %v seconds", v)
+		return 0, fmt.Errorf("run's %s is too small to start a program, got %v seconds", key, v)
 	}
 	return d, nil
 }

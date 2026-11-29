@@ -15,6 +15,15 @@ All notable changes to Neo will be documented in this file.
   command ran somewhere the script did not choose. A non-string `cwd` now names
   `cwd` in its error rather than `timeout`.
 
+- `run()` in a script accepts `timeoutSeconds` as the same key as `timeout`:
+  `run(["go", "test"], {timeoutSeconds: 600})` now runs with that limit instead of
+  failing. The tool description had always spelled the argument that way, but
+  the parser read only `timeout`, so a script that followed the description was
+  told its number was not a number of seconds (#153), and one that also passed
+  `cwd` silently ran with the default two minutes. `timeout` still wins when both
+  keys are present. An object whose keys are all unrecognised now names them
+  instead of reporting a value that was never the problem.
+
 - Transcript text in the TUI can now be selected with the mouse and copied.
   Mouse reporting has to stay on for the wheel to scroll the alt-screen
   transcript, which meant a plain drag reached the program instead of the

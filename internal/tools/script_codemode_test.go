@@ -235,6 +235,100 @@ func TestSoloRunTeachesTheTimeoutShape(t *testing.T) {
 	}
 }
 
+// TestSoloRunAcceptsTimeoutSeconds is the measured failure behind #153: the
+// tool description spells the argument timeoutSeconds, so a script that follows
+// it wrote run([...], {timeoutSeconds: 30}) and was told its number was not a
+// number of seconds. The key was never read.
+func TestSoloRunAcceptsTimeoutSeconds(t *testing.T) {
+	s := codeModeScript(t, t.TempDir())
+	out, err := s.Run(context.Background(), map[string]any{
+		"source": `run(["echo", "hi"], {timeoutSeconds: 5}).code`,
+	})
+	if err != nil {
+		t.Fatalf("timeoutSeconds was rejected: %v", err)
+	}
+	if out != "0" {
+		t.Fatalf("code = %q, want 0", out)
+	}
+}
+
+// TestSoloRunAppliesTimeoutSecondsBesideCwd covers the silent half of #153: an
+// object carrying both keys ran with the default timeout, because only the
+// literal "timeout" was read. A one-second limit is the assertion the value
+// reached the runner at all; the default is two minutes.
+func TestSoloRunAppliesTimeoutSecondsBesideCwd(t *testing.T) {
+	s := codeModeScript(t, t.TempDir())
+	_, err := s.Run(context.Background(), map[string]any{
+		"source": `run(["bash", "-lc", "sleep 5"], {cwd: ".", timeoutSeconds: 1})`,
+	})
+	if err == nil {
+		t.Fatal("a five-second command survived a one-second timeoutSeconds")
+	}
+	if !strings.Contains(err.Error(), "exceeded timeout 1s") {
+		t.Fatalf("error %q does not report the timeoutSeconds limit", err)
+	}
+}
+
+// TestSoloRunRejectsAnUnusableTimeoutSeconds keeps the alias from swallowing a
+// bad value: a key run() reads must still be checked, and the error has to name
+// the spelling the caller used.
+func TestSoloRunRejectsAnUnusableTimeoutSeconds(t *testing.T) {
+	s := codeModeScript(t, t.TempDir())
+	_, err := s.Run(context.Background(), map[string]any{
+		"source": `run(["echo", "hi"], {timeoutSeconds: "soon"})`,
+	})
+	if err == nil {
+		t.Fatal("an unparsable timeoutSeconds was accepted")
+	}
+	if !strings.Contains(err.Error(), "timeoutSeconds") {
+		t.Fatalf("error %q does not name timeoutSeconds", err)
+	}
+}
+
+// TestSoloRunPrefersTimeoutOverTimeoutSeconds pins the precedence the docs
+// state: two keys in one object mean the caller is migrating, so the older
+// spelling still decides and the alias only fills in when it is absent or null.
+func TestSoloRunPrefersTimeoutOverTimeoutSeconds(t *testing.T) {
+	s := codeModeScript(t, t.TempDir())
+	_, err := s.Run(context.Background(), map[string]any{
+		"source": `run(["bash", "-lc", "sleep 2"], {timeout: 1, timeoutSeconds: 30})`,
+	})
+	if err == nil {
+		t.Fatal("timeoutSeconds overrode timeout")
+	}
+	if !strings.Contains(err.Error(), "exceeded timeout 1s") {
+		t.Fatalf("error %q does not report the timeout limit", err)
+	}
+
+	out, err := s.Run(context.Background(), map[string]any{
+		"source": `run(["echo", "hi"], {timeout: null, timeoutSeconds: 5}).code`,
+	})
+	if err != nil {
+		t.Fatalf("a null timeout hid the alias: %v", err)
+	}
+	if out != "0" {
+		t.Fatalf("code = %q, want 0", out)
+	}
+}
+
+// TestSoloRunNamesTheOptionsItReads is the other half of #153. A caller that
+// misspells the key used to be told its value was not a number of seconds, which
+// is a claim about a value that was never wrong. The error now lists the keys.
+func TestSoloRunNamesTheOptionsItReads(t *testing.T) {
+	s := codeModeScript(t, t.TempDir())
+	_, err := s.Run(context.Background(), map[string]any{
+		"source": `run(["echo", "hi"], {seconds: 5})`,
+	})
+	if err == nil {
+		t.Fatal("an object with no recognised key was accepted")
+	}
+	for _, want := range []string{"cwd", "timeout", "timeoutSeconds", "seconds"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q does not mention %q", err, want)
+		}
+	}
+}
+
 // TestSoloRunAcceptsACwd is the measured failure behind #139: a script wrote
 // run(["ls", "-la"], {cwd: "/some/checkout"}), which the timeout error rejected
 // even though the only thing wrong was that it did not also name a timeout.

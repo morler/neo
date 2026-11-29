@@ -149,9 +149,12 @@ never yields less than saying nothing.
 same limits. Its second argument is a number of seconds, but the object spelling
 `run(["prog", "arg"], {timeout: 10})` is accepted too: every other global in a
 script takes a named-argument object, so it is the shape a model writes first,
-and it can only mean the timeout. An object without a usable `timeout` is an
-error that names both accepted spellings rather than only reporting the type it
-received, because the convention was the thing the caller got wrong.
+and it can only mean the timeout. `timeoutSeconds` is accepted as the same key
+and loses to `timeout` when both are present, so the spellings #130 and #153
+established keep working. An object without a usable timeout is an error that
+names both accepted spellings rather than only reporting the type it received,
+because the convention was the thing the caller got wrong; an object whose other
+keys are the only thing wrong names those keys instead.
 
 That object also takes `cwd`, so a script can start one program somewhere other
 than the session's directory: `run(["git", "status"], {cwd: "/some/checkout"})`.
