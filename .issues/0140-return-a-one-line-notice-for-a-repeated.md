@@ -1,13 +1,14 @@
 ---
 id: 140
 title: Return a one-line notice for a repeated unchanged whole-file read
-status: open
+status: closed
 priority: medium
 labels:
     - tools
     - performance
 created: "2026-11-29"
 updated: "2026-11-29"
+closed: "2026-11-29"
 ---
 
 ## 背景
@@ -35,3 +36,49 @@ Neo 的 `internal/tools/fs.go` 已经记录每个文件的 `fileStamp`，但只�
 ## 备注
 
 3code 同时把这条规则写进了提示词（"Never re-read a file you already read this session"）。本项不复制那句提示：按 #83/#86/#91 的记录，提示词改动无法可靠移动模型的选择，而机械提示能在模型已经发起重读时当场止损。
+
+
+## 结果记录（2026-11-29）
+
+完整记录、fixture、harness、逐次原始结果：`docs/measurements/140-repeat-read-notice/`（`results/runs.csv`）。
+
+**环境**：`provider: commandcode` / `deepseek/deepseek-v4.1-flash` / `reasoning_effort: low`，code mode + `features.script: true`。两臂只有二进制不同：`before` 是 `HEAD` 的干净 worktree，`after` 带本次改动。**该后端不报告缓存分项**，所有运行 `cache_creation_tokens = 0`、`cache_read_tokens = 0`。
+
+**机制先验证**：同一轮内连续两次读同一文件，第一次返回 14,715 字节正文，第二次返回 213 字节提示。提示在它该出现的地方出现了。
+
+**两组 fixture**：`once` 是一个 13 KB 的 dossier，端口写在小标题下的散文里；`twice` 中 `key.md` 规定跨 `vault.md` 与 `ledger.md` 的三步阅读顺序，端口由 vault 的三个数字位拼成，逼出"读完再回读"。
+
+### twice（每臂 6 次，中位数，括号为范围）
+
+| 臂 | 成功率 | requests | 工具结果字节 | 输入 tokens | notice 次数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| before | 6/6 | **6.5** (4–7) | 17,734 (10,232–45,667) | **37,078** (24,168–51,406) | 6 |
+| after | 6/6 | **10** (4–12) | 18,136 (10,805–28,068) | 51,904 (29,948–112,551) | 9 |
+
+提示确实触发（after 9 次 vs before 6 次），最坏工具结果从 45 KB 降到 28 KB，范围收窄。但计费相关的每一列都反向：requests 中位 6.5 → 10，输入 +40%。模型把"你的副本已在上下文中"理解成"去别处重建答案"，于是多花往返。
+
+工具字节中位数并未下降（17.7 KB → 18.1 KB）。下降的是最坏情况——与 #133 同一种形态：稳定性收益，不是节省。
+
+### once（早一轮，每臂 5 次）
+
+requests 7 (4–10) vs 6 (5–12)，工具字节 29,998 vs 31,676，输入 56,872 vs 58,986，两臂完全重叠，且十次运行里 `notice` 全为 0：该任务下模型本来就窄读或不重读，提示无事可做。fixture 替换后那批 run 文件已删除，数字保留在报告里，作为改用 `twice` 的理由。
+
+### 真实会话里的触发频率
+
+本机 144 个已存会话、507 次整文件读取中，**164 次（32.3%）是"同一路径已整读且之后未被写入"的重复**——正是提示触发的条件；17 个会话命中，最高一个 85 次读里有 51 次。事件在真实工作里很常见，所以机制值得建；但任务级实验说明它不免费。
+
+### 结论：不引入
+
+预注册判据是"任务成功率不降且端到端用量下降才保留；若出现补读导致请求数上升，记录为不引入"。成功率保持（6/6、10/10），端到端用量没有下降：在真正触发提示的 fixture 上 requests 6.5 → 10、输入 37k → 52k，连工具字节中位数都没降；在另一个 fixture 上测得零效果。
+
+因此提示路径**默认关闭**（`fileState.NoticeRepeats`，`ReadFile.EnableRepeatNotice` 可开），不进入任何默认会话。状态本身仍然维护，因为它承载了一个独立的正确性修复。
+
+### 保留的部分
+
+- **`edit_file`/`write_file` 写入后作废"整文已读"标记**。这是一个独立缺陷：此前写入会把新内容盖戳为"已看过"，导致后续整文读取可能被告知"副本是最新的"，而模型从未收到编辑写入的字节。单测 `TestReadFile_EditInvalidatesWholeCoverage` 钉住。
+- **覆盖不跨 transcript**：`/clear` 与真正改写了消息的压缩都会重置（`compact.Result.Rewrote` + `Agent.ReadStateReset`），单测三例分别覆盖 clear、改写压缩、空操作压缩。
+- **范围读不登记整文覆盖**，`raw` 与带行号整读共用覆盖，均有测试。
+
+### 后续可试方向
+
+失败在"后续动作"而非提示本身。两个更窄的形态值得再跑：只报字节数与行数、不给"参考它"的建议（去掉模型过度执行的指令）；或把记录限制在**单个 turn 内**（跨 turn 时模型已经走远，且 turn 内不可能发生压缩）。

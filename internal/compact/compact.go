@@ -19,6 +19,10 @@ type Compactor interface {
 type Result struct {
 	Messages []llm.Message
 	Usage    llm.Usage
+	// Rewrote reports that Messages is a rewritten transcript rather than the
+	// one that came in. Callers use it to invalidate anything that referred to
+	// the old messages; a compaction that ran and changed nothing leaves it false.
+	Rewrote bool
 }
 
 type NoCompaction struct{}

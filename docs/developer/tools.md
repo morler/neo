@@ -15,6 +15,16 @@ Neo exposes a small built-in tool surface to the model.
 | `workflow` | Interactive chat | Create or update the visible workflow checklist. Neo attaches the coordinator's tool activity, and the activity of any child whose parent `agent` call is still running, to the active item automatically. A child that finishes or fails replaces that detail with `Subagent finished` or `Subagent failed`. |
 | `write_file` | Chat and headless | Write content to a file, creating parent directories. Overwrites the file if it exists. |
 
+A repeated whole-file read of a file unchanged since it was delivered in full can
+answer with a one-line notice instead of the body. It is **off by default**: #140
+measured it and the model paid the saved bytes back in extra round trips, so no
+session reaches that path unless `ReadFile.EnableRepeatNotice` is called (see
+`docs/measurements/140-repeat-read-notice`). The coverage record underneath is
+still maintained, because it is what makes an edit invalidate the claim and what
+a narrower notice would build on. Ranged reads never record full coverage, and
+`/clear` or a compaction that rewrites the transcript resets the record, so a
+notice can never point at content the model can no longer see.
+
 The default surface is **code mode**: the model acts by writing code in the
 `script` tool, which carries `run()` for programs, a console, and one interpreter
 per session, and keeps `agent`, `goal` and `workflow` because those coordinate

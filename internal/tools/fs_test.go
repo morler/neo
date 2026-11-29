@@ -819,3 +819,204 @@ func TestReadFile_CancelledContextBeforeOpen(t *testing.T) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
+
+// The repeat-read notice (#140): a whole-file read whose body the transcript
+// already holds answers with one line instead of the body. The measurement in
+// docs/measurements/140-repeat-read-notice did not support enabling it, so the
+// tests below switch it on explicitly; TestReadFile_RepeatNoticeIsOffByDefault
+// pins that a stock session still returns the body. Everything else pins one
+// half of the contract: what suppresses when enabled, and what must never
+// suppress.
+
+// noticeState is the file state with the notice switched on, which is what the
+// measurement arms ran with.
+func noticeState() *fileState {
+	s := newFileState()
+	s.NoticeRepeats = true
+	return s
+}
+
+func TestReadFile_RepeatNoticeIsOffByDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "default.txt")
+	if err := os.WriteFile(path, []byte("body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := ReadFile{State: newFileState()}
+	first, err := read.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := read.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second != first {
+		t.Fatalf("second read = %q, want the body: the notice is off unless asked for", second)
+	}
+}
+
+func TestReadFile_RepeatWholeReadReturnsNotice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "repeat.txt")
+	if err := os.WriteFile(path, []byte("alpha\nbeta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := ReadFile{State: noticeState()}
+	first, err := read.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatalf("first read: %v", err)
+	}
+	second, err := read.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatalf("second read: %v", err)
+	}
+	if second == first {
+		t.Fatal("the second whole-file read returned the body again")
+	}
+	if !strings.Contains(second, path) || !strings.Contains(second, "offset: 1") {
+		t.Fatalf("notice = %q, want the path and the exact way back", second)
+	}
+	if len(second) > 400 {
+		t.Fatalf("notice = %d bytes, want the continuation marker's scale", len(second))
+	}
+	if n := strings.Count(second, "\n"); n != 0 {
+		t.Fatalf("notice has %d newlines; it is meant to be one line", n)
+	}
+}
+
+func TestReadFile_RepeatReadAfterChangeReturnsBody(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "changing.txt")
+	if err := os.WriteFile(path, []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := ReadFile{State: noticeState()}
+	if _, err := read.Run(context.Background(), map[string]any{"path": path}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, path)
+
+	out, err := read.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "two") {
+		t.Fatalf("out = %q, want the new body after an external change", out)
+	}
+}
+
+func TestReadFile_RangedReadIsNeverSuppressed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ranged.txt")
+	if err := os.WriteFile(path, []byte("a\nb\nc\nd\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := ReadFile{State: noticeState()}
+	if _, err := read.Run(context.Background(), map[string]any{"path": path}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := read.Run(context.Background(), map[string]any{"path": path, "offset": 2, "limit": 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "unchanged") || !strings.Contains(out, "b") || !strings.Contains(out, "c") {
+		t.Fatalf("ranged read = %q, want its window, never the notice", out)
+	}
+}
+
+// A window that starts at line 1 but stops before the end covers only part of
+// the file. Treating it as whole would let a later whole-file read answer
+// "unchanged" while the tail was never delivered.
+func TestReadFile_PartialFirstPageDoesNotCountAsWhole(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "partial.txt")
+	if err := os.WriteFile(path, []byte("a\nb\nc\nd\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := ReadFile{State: noticeState()}
+	if _, err := read.Run(context.Background(), map[string]any{"path": path, "limit": 2}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := read.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "d") {
+		t.Fatalf("out = %q, want the whole file: a two-line window is not full coverage", out)
+	}
+}
+
+func TestReadFile_RawAndGutterReadsShareCoverage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "raw.txt")
+	if err := os.WriteFile(path, []byte("x\ny\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := ReadFile{State: noticeState()}
+	if _, err := read.Run(context.Background(), map[string]any{"path": path, "raw": true}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := read.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "unchanged") {
+		t.Fatalf("out = %q, want the notice: a raw whole read delivers every line too", out)
+	}
+}
+
+// An edit stamps the new content after it lands. Without dropping the whole
+// claim there, the model would be told its old copy is current even though it
+// has never seen the bytes the edit wrote.
+func TestReadFile_EditInvalidatesWholeCoverage(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "edited.txt")
+	if err := os.WriteFile(path, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := noticeState()
+	read, edit := ReadFile{State: state}, EditFile{State: state}
+	if _, err := read.Run(context.Background(), map[string]any{"path": path}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := edit.Run(context.Background(), map[string]any{"path": path, "old_string": "one", "new_string": "ONE"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := read.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "ONE") {
+		t.Fatalf("out = %q, want the edited body", out)
+	}
+}
+
+func TestFileState_ResetBringsTheBodyBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "reset.txt")
+	if err := os.WriteFile(path, []byte("body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := ReadFile{State: noticeState()}
+	if _, err := read.Run(context.Background(), map[string]any{"path": path}); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := read.Run(context.Background(), map[string]any{"path": path}); !strings.Contains(out, "unchanged") {
+		t.Fatalf("out = %q, want a notice before the reset", out)
+	}
+	read.ReadStateReset()
+	out, err := read.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "body") {
+		t.Fatalf("out = %q: after a reset the transcript is gone, so the body must come back", out)
+	}
+}
+
+func TestRegistry_ReadStateResetCoversFileTools(t *testing.T) {
+	reg := NewRegistry(NewFileTools()...)
+	if !reg.ReadStateReset() {
+		t.Fatal("a registry with file tools must report the reset")
+	}
+	if NewRegistry(Grep{Root: "."}).ReadStateReset() {
+		t.Fatal("a registry without file tools has nothing to reset")
+	}
+}

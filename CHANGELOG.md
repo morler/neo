@@ -4,6 +4,16 @@ All notable changes to Neo will be documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- `edit_file` and `write_file` now drop the record that a file was delivered in
+  full. Before this, an edit stamped the new content as "already seen", so a later
+  whole-file read could be told its copy was current even though the model had
+  never received the bytes the edit wrote. The record is what a narrower repeat-read
+  notice would build on (#140); the notice itself is off, because the measurement
+  in `docs/measurements/140-repeat-read-notice` showed the model answering a
+  "already in context" notice with extra round trips that cost more than the body.
+
 ### Added
 
 - `run()` in a script accepts `cwd` alongside `timeout`:
