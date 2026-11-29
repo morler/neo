@@ -4,6 +4,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"charm.land/lipgloss/v2"
 )
 
 // lastText renders the newest block, which is what the user reads after a
@@ -52,7 +55,10 @@ func TestEffortCommandSetsAndReportsTheValue(t *testing.T) {
 		t.Fatalf("current = %q, want high", current)
 	}
 	if out := lastText(m); !strings.Contains(out, "effort high") {
-		t.Fatalf("status line did not confirm the value: %q", out)
+		t.Fatalf("command did not confirm the value: %q", out)
+	}
+	if out := plain(m.statusLine()); !strings.Contains(out, "effort: high") {
+		t.Fatalf("status line did not update after /effort: %q", out)
 	}
 }
 
@@ -72,13 +78,13 @@ func TestEffortCommandPassesUnknownValuesThrough(t *testing.T) {
 
 func TestEffortCommandShowsAFailedWrite(t *testing.T) {
 	m := makeTestModel()
-	current := ""
+	current := "low"
 	_, fail := withEffort(m, &current)
 	*fail = errors.New("disk full")
 
 	m.handleSlashCommand("/effort high")
-	if current == "high" {
-		t.Fatal("a failed switch must not report the new value as applied")
+	if out := plain(m.statusLine()); !strings.Contains(out, "effort: low") {
+		t.Fatalf("a failed switch must preserve the displayed value: %q", out)
 	}
 	if out := lastText(m); !strings.Contains(out, "disk full") {
 		t.Fatalf("failure was not reported: %q", out)
@@ -91,6 +97,49 @@ func TestEffortCommandWithoutSwitcherSaysSo(t *testing.T) {
 	if out := lastText(m); !strings.Contains(out, "unavailable") {
 		t.Fatalf("a session without the switch should say so, got %q", out)
 	}
+}
+
+func TestStatusLineShowsCurrentEffort(t *testing.T) {
+	for _, tc := range []struct{ current, want string }{
+		{"", "default"}, {" high ", "high"}, {"2048", "2048"}, {"none", "none"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			m := makeTestModel()
+			m.busySince = time.Now()
+			withEffort(m, &tc.current)
+			for _, busy := range []bool{false, true} {
+				m.busy = busy
+				out := plain(m.statusLine())
+				if !strings.Contains(out, "effort: "+tc.want) {
+					t.Fatalf("busy=%t: status line missing effort %q: %q", busy, tc.want, out)
+				}
+				if busy && (!strings.Contains(out, "Understanding request") || !strings.Contains(out, "esc interrupt")) {
+					t.Fatalf("status line lost activity or interrupt hint: %q", out)
+				}
+			}
+		})
+	}
+}
+
+func TestStatusLineDropsEffortBeforeNarrowStatusContent(t *testing.T) {
+	m := makeTestModel()
+	m.width = 16
+	current := "high"
+	withEffort(m, &current)
+	assertStatus := func(want string) {
+		t.Helper()
+		line := m.statusLine()
+		out := plain(line)
+		if !strings.Contains(out, want) || strings.Contains(out, "effort") || strings.Contains(out, "\n") || lipgloss.Width(line) > m.width {
+			t.Fatalf("at width %d, want one line with %q and no effort, got %q", m.width, want, out)
+		}
+	}
+	assertStatus("ready")
+
+	m.width = 54
+	m.busy = true
+	m.busySince = time.Now()
+	assertStatus("esc interrupt")
 }
 
 func TestEffortStatusLineNamesTheEffect(t *testing.T) {

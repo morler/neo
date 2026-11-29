@@ -46,7 +46,7 @@ func TestIdleStatusStaysMinimal(t *testing.T) {
 	m := makeTestModel()
 	m.width = 80
 	out := plain(m.statusLine())
-	if out != " ● ready" {
+	if out != " ● ready · effort: default" {
 		t.Fatalf("idle status = %q", out)
 	}
 }

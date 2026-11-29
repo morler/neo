@@ -1,13 +1,14 @@
 ---
 id: 154
 title: Show the current thinking effort in the TUI status bar
-status: open
+status: closed
 priority: medium
 labels:
     - feature
     - tui
 created: "2026-11-29"
 updated: "2026-11-29"
+closed: "2026-11-29"
 ---
 
 ## 背景

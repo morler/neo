@@ -1013,6 +1013,11 @@ func (m *model) setDotColor(c color.Color) {
 }
 
 func (m *model) statusLine() string {
+	effort := oneLine(m.currentEffort())
+	if effort == "" {
+		effort = "default"
+	}
+	effort = " · effort: " + effort
 	if !m.busy {
 		// Idle is intentionally quiet; input discovery lives in the splash.
 		dot := lipgloss.NewStyle().Foreground(colDotReady).Render("●")
@@ -1020,7 +1025,11 @@ func (m *model) statusLine() string {
 		if m.copyNotice != "" {
 			label = m.copyNotice
 		}
-		return truncate(" "+dot+" "+styMuted.Render(label), max(m.width, 1))
+		line := " " + dot + " " + styMuted.Render(label)
+		if lipgloss.Width(line)+lipgloss.Width(effort) <= m.width {
+			line += styDim.Render(effort)
+		}
+		return truncate(line, max(m.width, 1))
 	}
 
 	elapsed := time.Since(m.busySince)
@@ -1046,8 +1055,19 @@ func (m *model) statusLine() string {
 	if m.approval != nil {
 		minimumActivityWidth = 16
 	}
-	hint := statusHintForWidth(m.width-lipgloss.Width(prefix)-lipgloss.Width(timing), fullHint, compactHint, minimumActivityWidth)
+	available := m.width - lipgloss.Width(prefix) - lipgloss.Width(timing)
+	hint := statusHintForWidth(available, fullHint, compactHint, minimumActivityWidth)
 	suffix := timing
+	// Allow a compact hint alongside effort, but never drop the hint or
+	// crowd out the primary activity just to show effort.
+	remaining := available - lipgloss.Width(effort)
+	if remaining >= min(lipgloss.Width(activity), minimumActivityWidth) {
+		hintWithEffort := statusHintForWidth(remaining, fullHint, compactHint, minimumActivityWidth)
+		if hint == "" || hintWithEffort != "" {
+			suffix += effort
+			hint = hintWithEffort
+		}
+	}
 	if hint != "" {
 		suffix += "   " + hint
 	}
@@ -1794,13 +1814,17 @@ func (m *model) handleEffortCommand(rest string) {
 	m.appendBlock(noticeBlock{text: m.effortStatusLine()})
 }
 
+func (m *model) currentEffort() string {
+	if m.effort == nil {
+		return ""
+	}
+	return strings.TrimSpace(m.effort())
+}
+
 // effortStatusLine names the effort in effect and what it means for requests,
 // because "medium" alone does not say whether anything is being sent at all.
 func (m *model) effortStatusLine() string {
-	effort := ""
-	if m.effort != nil {
-		effort = strings.TrimSpace(m.effort())
-	}
+	effort := m.currentEffort()
 	if effort == "" {
 		return "effort unset: no reasoning field is sent; the backend's default applies (try /effort medium)"
 	}

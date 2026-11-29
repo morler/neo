@@ -441,6 +441,7 @@ func TestWorkflowBlockHeightIsStableAndRowsDoNotWrap(t *testing.T) {
 
 func TestStatusLineShowsOneLineOfRealActivity(t *testing.T) {
 	m := makeTestModel()
+	m.width = 120
 	m.busy = true
 	m.busySince = time.Now().Add(-4 * time.Second)
 	m.trackToolCall("t", &toolCallBlock{name: "read_file", args: map[string]any{"path": "internal/tui/model.go"}})

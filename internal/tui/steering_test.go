@@ -65,7 +65,7 @@ func TestCtrlEnterQueuesOneFollowUpAndStartsItAfterTurn(t *testing.T) {
 	if m.input.Value() != "" {
 		t.Fatalf("composer was not cleared: %q", m.input.Value())
 	}
-	if got := plain(m.statusLine()); !strings.Contains(got, "next queued") {
+	if got := plain(m.statusLine()); !strings.Contains(got, "queued") {
 		t.Fatalf("queued status is not visible: %q", got)
 	}
 
