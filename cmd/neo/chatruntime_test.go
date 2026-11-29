@@ -603,7 +603,14 @@ func TestSwitchProviderReportsAMissingCredentialBeforeChangingAnything(t *testin
 func TestSwitchProviderMovesTheChatAndPersistsTheChoice(t *testing.T) {
 	home := tempHome(t)
 	cfg := keylessConfig()
+	cfg.ReasoningEffort = "low"
+	cfg.ModelSettings = map[string]map[string]config.ModelSettings{
+		"other": {"other-model": {ReasoningEffort: "high"}},
+	}
 	rt := chatRuntimeFor(cfg)
+	rt.runner = &subagent.AgentRunner{}
+	rt.runnerFollowsCoordinator = true
+	rt.applyEffort()
 
 	state, err := rt.switchProvider(context.Background(), "other")
 	if err != nil {
@@ -620,6 +627,9 @@ func TestSwitchProviderMovesTheChatAndPersistsTheChoice(t *testing.T) {
 	}
 	if provider, _ := rt.ag.Backend(); provider != "other" {
 		t.Fatalf("agent provider = %q", provider)
+	}
+	if rt.ag.Effort() != "high" || rt.runner.Effort != "high" {
+		t.Fatalf("agent effort = %q, child effort = %q; want high for the new backend", rt.ag.Effort(), rt.runner.Effort)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".neo", "config.yaml"))
 	if err != nil {

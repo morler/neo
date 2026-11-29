@@ -756,7 +756,7 @@ func loadConfig(errOut io.Writer) (*config.Config, bool) {
 		cfg.Features.CodeMode = codeModeOverride
 	}
 	if effortOverride != "" {
-		cfg.SetEffort(effortOverride)
+		cfg.SetEffortOverride(effortOverride)
 	}
 	return cfg, true
 }
@@ -835,7 +835,7 @@ func runHeadless(ctx context.Context, args []string, agentName string, streams s
 		ElapsedMS: time.Since(started).Milliseconds(),
 		Provider:  prov.Name(),
 		Model:     model,
-		Effort:    cfg.Effort(),
+		Effort:    ag.Effort(),
 		Requests:  counted.calls,
 		// Usage() sums every provider response, including the compaction call,
 		// which never surfaces as an event. Counting events instead would
@@ -919,7 +919,7 @@ func headlessAgent(ctx context.Context, cfg *config.Config, prov llm.Provider, m
 		Provider:     prov,
 		Tools:        reg,
 		Compactor:    chatCompactor(prov, model, cfg),
-		Effort:       cfg.Effort(),
+		Effort:       cfg.EffortFor(cfg.Provider, model),
 	}), model, true
 }
 
@@ -1328,6 +1328,10 @@ func buildChatRuntime(ctx context.Context, cfg *config.Config, prov llm.Provider
 		}
 		requiresApproval = approval.New(cfg.ToolApprovals).Requires
 	}
+	effort := cfg.EffortFor(providerName, model)
+	if agentRunner != nil {
+		agentRunner.SetEffort(effort)
+	}
 	ag := agent.New(agent.Config{
 		Model:            model,
 		System:           system,
@@ -1335,7 +1339,7 @@ func buildChatRuntime(ctx context.Context, cfg *config.Config, prov llm.Provider
 		Provider:         prov,
 		Tools:            reg,
 		Compactor:        chatCompactor(prov, model, cfg),
-		Effort:           cfg.Effort(),
+		Effort:           effort,
 		RequiresApproval: requiresApproval,
 		Messages:         sess.Messages,
 		Usage:            sess.Usage,
@@ -1538,35 +1542,29 @@ func (r *chatRuntime) switchModel(nextModel string) error {
 	r.providerModels[r.providerName] = nextModel
 	r.cfg.Model = nextModel
 	r.model = nextModel
+	r.applyEffort()
 	return nil
 }
 
-// switchEffort changes the reasoning effort for this session and persists it.
-// The agent is switched first so the next request uses the new value, then the
-// config is written; a failed write puts the previous value back on the agent,
-// exactly like switchCodeMode. So a session never claims a setting the next
-// start would not reproduce.
+// switchEffort persists the global default and overrides model settings for the
+// rest of this session. A failed write leaves the active effort unchanged.
 func (r *chatRuntime) switchEffort(effort string) error {
-	effort = strings.ToLower(strings.TrimSpace(effort))
 	if r.ag == nil {
 		return fmt.Errorf("effort is unavailable without an agent")
 	}
-	previous := r.cfg.Effort()
-	r.ag.SetEffort(effort)
-	r.setRunnerEffort(effort)
-	r.cfg.SetEffort(effort)
 	if _, err := r.cfg.WriteEffort(effort); err != nil {
-		r.ag.SetEffort(previous)
-		r.setRunnerEffort(previous)
-		r.cfg.SetEffort(previous)
 		return err
 	}
+	r.cfg.SetEffort(effort)
+	r.cfg.SetEffortOverride(effort)
+	r.applyEffort()
 	return nil
 }
 
-// setRunnerEffort keeps the subagent runner's inherited effort in step. A nil
-// runner means the session has no agent tool, so no child can disagree.
-func (r *chatRuntime) setRunnerEffort(effort string) {
+// applyEffort updates the coordinator and its workers after a successful switch.
+func (r *chatRuntime) applyEffort() {
+	effort := r.cfg.EffortFor(r.providerName, r.model)
+	r.ag.SetEffort(effort)
 	if r.runner != nil {
 		r.runner.SetEffort(effort)
 	}
@@ -1605,6 +1603,7 @@ func (r *chatRuntime) switchProvider(ctx context.Context, name string) (tui.Prov
 	r.model = nextModel
 	r.providerModels[name] = nextModel
 	r.cfg.Provider, r.cfg.Model = name, nextModel
+	r.applyEffort()
 	return tui.ProviderState{
 		Provider: name,
 		Model:    nextModel,

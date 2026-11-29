@@ -237,9 +237,9 @@ beyond a loopback address. Neo's logs redact the values of every configured
 
 ## Reasoning Effort
 
-`reasoning_effort` sets how hard a reasoning model thinks. Omit it to send no
-reasoning field at all, which is what Neo did before this key existed, so the
-backend's own default applies.
+`reasoning_effort` sets how hard a reasoning model thinks. If no effort is set
+for the run or model and there is no global default, Neo omits the reasoning
+field and the backend's own default applies.
 
 ```yaml
 reasoning_effort: medium   # none | low | medium | high | xhigh | max
@@ -259,10 +259,32 @@ sent" below for why a backend may accept a word Neo does not define.
 
 | Where | Scope |
 | --- | --- |
-| `reasoning_effort` in `neo.yaml` | the configured default for every session |
-| `--effort <value>` | this process only; never written back |
-| `/effort <value>` | this session, and persisted to the config file |
+| `reasoning_effort` in `neo.yaml` | global default when the active model has no setting |
+| `model_settings.<provider>.<model>.reasoning_effort` | default for one provider and model |
+| `--effort <value>` | overrides configured values for this process; never written back |
+| `/effort <value>` | overrides the flag and configured values for this session; saves the new global default |
 | `/effort` with no argument | show what is in effect |
+
+Use the provider's configuration name and the exact model ID. This works for
+both built-in and custom providers, including models not listed in a catalogue:
+
+```yaml
+reasoning_effort: medium
+model_settings:
+  openai:
+    gpt-6.1-sol:
+      reasoning_effort: high
+  google:
+    gemini-3.5-flash:
+      reasoning_effort: 2048
+```
+
+Both chat and `neo run` resolve effort in this order: the latest explicit
+session override (`/effort`, or `--effort` at startup), the active model's
+setting, then the global default. If none is set, the backend chooses. A model
+or provider switch re-evaluates the model setting without clearing any explicit
+override. `/effort` only writes the top-level `reasoning_effort`; on the next
+launch a model setting still takes precedence over that saved global default.
 
 What is actually sent depends on the backend, because the APIs disagree:
 

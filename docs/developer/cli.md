@@ -31,8 +31,9 @@ the agent they were started with, so `neo resume` keeps it unless a different
 `--agent` is given.
 
 `--effort` lasts for the process only and never rewrites the config file:
-a one-off run cannot change what the next `neo` starts with. Use `/effort`
-inside a session, or `reasoning_effort` in the config, to persist a choice.
+a one-off run cannot change what the next `neo` starts with. `/effort` overrides
+the active session and saves the global default. To save a choice for one model,
+use [`model_settings`](config.md#reasoning-effort) in the config.
 Because the accepted vocabulary belongs to the backend, the value is passed
 through rather than checked against a list. Backends that take a token budget
 instead of a word (Anthropic, Gemini) map the names `low`/`medium`/`high` and

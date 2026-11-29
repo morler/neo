@@ -76,6 +76,11 @@ compaction:
 # names map to budgets there; OpenAI and OpenAI-compatible backends take the
 # word itself. "none" turns thinking off where the API has a real switch.
 # reasoning_effort: medium
+# A model setting wins over the global default, unless --effort or /effort is set.
+# model_settings:
+#   openai:
+#     gpt-6.1-sol:
+#       reasoning_effort: high
 
 features:
   agents_file: true # load AGENTS.md (project tree + ~/.neo) into the system prompt

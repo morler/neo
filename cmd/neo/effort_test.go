@@ -1,13 +1,19 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/owainlewis/neo/internal/config"
+	"github.com/owainlewis/neo/internal/llm"
+	"github.com/owainlewis/neo/internal/llm/llmtest"
+	"github.com/owainlewis/neo/internal/profile"
+	"github.com/owainlewis/neo/internal/session"
 )
 
 // resetEffortOverride isolates the package-level flag between tests; it is
@@ -84,8 +90,8 @@ func TestEffortFlagDoesNotRewriteTheConfig(t *testing.T) {
 	}
 }
 
-// TestLoadConfigAppliesTheEffortOverride checks the flag actually reaches the
-// running config rather than only the package variable.
+// TestLoadConfigAppliesTheEffortOverride checks the flag beats a model setting
+// without changing either of the configured values.
 func TestLoadConfigAppliesTheEffortOverride(t *testing.T) {
 	resetEffortOverride(t)
 	dir := t.TempDir()
@@ -99,7 +105,7 @@ func TestLoadConfigAppliesTheEffortOverride(t *testing.T) {
 	}
 	t.Setenv("HOME", dir)
 	if err := os.WriteFile(filepath.Join(dir, "neo.yaml"),
-		[]byte("provider: anthropic\nmodel: claude-opus-5\n"), 0o644); err != nil {
+		[]byte(effortConfigYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -109,16 +115,148 @@ func TestLoadConfigAppliesTheEffortOverride(t *testing.T) {
 	if !ok {
 		t.Fatalf("loadConfig failed: %s", errOut.String())
 	}
-	if cfg.Effort() != "high" {
-		t.Fatalf("Effort() = %q, want high", cfg.Effort())
+	if got := cfg.EffortFor(cfg.Provider, cfg.Model); got != "high" {
+		t.Fatalf("resolved effort = %q, want high", got)
 	}
-	// The override is per-process, so the file must still report unset.
+	if got := cfg.Effort(); got != "low" {
+		t.Fatalf("global default = %q, want low", got)
+	}
 	reloaded, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reloaded.Effort() != "" {
-		t.Fatalf("effort was persisted by the flag: %q", reloaded.Effort())
+	if got := reloaded.EffortFor(reloaded.Provider, reloaded.Model); got != "medium" {
+		t.Fatalf("reloaded model effort = %q, want medium", got)
+	}
+	if got := reloaded.Effort(); got != "low" {
+		t.Fatalf("reloaded global default = %q, want low", got)
+	}
+}
+
+const effortConfigYAML = `provider: anthropic
+model: claude-opus-5
+reasoning_effort: low
+model_settings:
+  anthropic:
+    claude-opus-5:
+      reasoning_effort: medium
+    other-model:
+      reasoning_effort: 2048
+`
+
+// An identifiable fake lets the real startup and switch code resolve effort
+// using the same provider names as a live adapter, without network calls.
+type effortProvider struct {
+	llmtest.FakeProvider
+	name string
+}
+
+func (p *effortProvider) Name() string { return p.name }
+
+func TestHeadlessAgentSendsResolvedEffort(t *testing.T) {
+	for _, tc := range []struct{ model, override, want string }{
+		{"shared", "", "high"}, {"unlisted", "", "low"}, {"shared", "none", "none"},
+	} {
+		cfg := &config.Config{Provider: "openai", ReasoningEffort: "low", ModelSettings: map[string]map[string]config.ModelSettings{
+			"openai": {"shared": {ReasoningEffort: "high"}},
+		}}
+		cfg.SetEffortOverride(tc.override)
+		prov := &effortProvider{name: "openai-codex"}
+		prov.Responses = []llm.Response{llmtest.Text("done")}
+		ag, _, ok := headlessAgent(t.Context(), cfg, prov, tc.model, "", stdio{err: io.Discard})
+		if !ok {
+			t.Fatal("headlessAgent failed to start")
+		}
+		if _, err := ag.Send(t.Context(), "task"); err != nil {
+			t.Fatal(err)
+		}
+		if got := prov.Calls[0].Effort; got != tc.want {
+			t.Errorf("model %q, override %q: request effort = %q, want %q", tc.model, tc.override, got, tc.want)
+		}
+	}
+}
+
+func TestChatEffortFollowsModelUntilExplicitlyOverridden(t *testing.T) {
+	resetEffortOverride(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("neo.yaml", []byte(effortConfigYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, ok := loadConfig(io.Discard)
+	if !ok {
+		t.Fatal("loadConfig failed")
+	}
+	prov := &effortProvider{name: "anthropic"}
+	prov.Responses = []llm.Response{llmtest.Text("done")}
+	// Simulate a resumed session on a different model than the config default.
+	setup, _ := buildChatRuntime(t.Context(), cfg, prov, "anthropic", "other-model",
+		&session.Session{}, profile.Profile{}, dir, dir, stdio{err: io.Discard})
+	rt := setup.runtime
+	assertEffort := func(want string) {
+		t.Helper()
+		if got := rt.ag.Effort(); got != want {
+			t.Fatalf("agent effort = %q, want %q", got, want)
+		}
+		if got := rt.runner.Effort; got != want {
+			t.Fatalf("child effort = %q, want %q", got, want)
+		}
+	}
+	assertEffort("2048")
+	if _, err := rt.ag.Send(t.Context(), "task"); err != nil {
+		t.Fatal(err)
+	}
+	if got := prov.Calls[0].Effort; got != "2048" {
+		t.Fatalf("resumed chat request effort = %q, want 2048", got)
+	}
+	if err := rt.switchModel("unlisted"); err != nil {
+		t.Fatal(err)
+	}
+	assertEffort("low")
+	if err := rt.switchEffort("HIGH"); err != nil {
+		t.Fatal(err)
+	}
+	assertEffort("high")
+	if err := rt.switchModel("claude-opus-5"); err != nil {
+		t.Fatal(err)
+	}
+	assertEffort("high")
+
+	reloaded, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Effort(); got != "high" {
+		t.Fatalf("persisted global effort = %q, want high", got)
+	}
+	if got := reloaded.EffortFor("anthropic", "claude-opus-5"); got != "medium" {
+		t.Fatalf("persisted model effort = %q, want the original medium", got)
+	}
+}
+
+func TestChatEffortStaysUnchangedWhenWritesFail(t *testing.T) {
+	blockedHome(t)
+	cfg := keylessConfig()
+	cfg.ReasoningEffort = "low"
+	cfg.ModelSettings = map[string]map[string]config.ModelSettings{
+		"local": {cfg.Model: {ReasoningEffort: "high"}},
+	}
+	rt := chatRuntimeFor(cfg)
+	rt.applyEffort()
+	for _, change := range []func() error{
+		func() error { return rt.switchEffort("none") },
+		func() error { return rt.switchModel("unlisted") },
+		func() error { _, err := rt.switchProvider(context.Background(), "other"); return err },
+	} {
+		if err := change(); err == nil {
+			t.Fatal("expected persistence to fail")
+		}
+		if got := rt.ag.Effort(); got != "high" {
+			t.Fatalf("effort after failed write = %q, want high", got)
+		}
+		if got := cfg.EffortFor("local", "unlisted"); got != "low" {
+			t.Fatalf("fallback after failed write = %q, want low", got)
+		}
 	}
 }
 

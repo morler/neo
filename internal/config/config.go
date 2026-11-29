@@ -60,6 +60,11 @@ type Config struct {
 	// validated against a list — the accepted set differs per provider and
 	// keeps changing, so a bad value is reported by the API, not by Neo.
 	ReasoningEffort string `yaml:"reasoning_effort"`
+	// ModelSettings is keyed by configuration provider name, then model ID.
+	ModelSettings map[string]map[string]ModelSettings `yaml:"model_settings"`
+
+	// effortOverride is an explicit flag or slash-command choice for this run.
+	effortOverride string
 
 	// source records where this config was loaded from (a file path or
 	// "embedded"); surfaced in diagnostics via Source().
@@ -80,6 +85,11 @@ type Config struct {
 	// lock; keep it that way rather than widening this one.
 	discovered   map[string]map[string]int
 	discoveredMu sync.RWMutex
+}
+
+// ModelSettings holds optional configuration for one provider/model pair.
+type ModelSettings struct {
+	ReasoningEffort string `yaml:"reasoning_effort"`
 }
 
 // Backend optionally pins chat-spawned subagents to a provider and model.
@@ -106,10 +116,10 @@ type Output struct {
 // VerboseEnabled reports whether full tool output rendering is on (default: false).
 func (c *Config) VerboseEnabled() bool { return featureEnabled(c.Output.Verbose, false) }
 
-// Effort returns the configured reasoning effort, normalized for the wire.
+// Effort returns the global default reasoning effort, normalized for the wire.
 // An empty result means "unset" and must stay distinguishable from a set
 // value, because the two produce different requests: unset sends no reasoning
-// field at all.
+// field at all when there is no explicit override or model value either.
 //
 // Normalization is limited to case and surrounding whitespace. The accepted
 // vocabulary belongs to the backend (low/medium/high today, more tomorrow), so
@@ -119,13 +129,37 @@ func (c *Config) Effort() string {
 	if c == nil {
 		return ""
 	}
-	return strings.ToLower(strings.TrimSpace(c.ReasoningEffort))
+	return normalizeEffort(c.ReasoningEffort)
 }
 
-// SetEffort records the reasoning effort in memory, so a switch made in the TUI
-// is reflected by the running session before it is persisted.
+// EffortFor resolves the explicit override, model setting, then global default.
+// An empty result leaves the choice to the backend.
+func (c *Config) EffortFor(provider, model string) string {
+	if c == nil {
+		return ""
+	}
+	if c.effortOverride != "" {
+		return c.effortOverride
+	}
+	setting := c.ModelSettings[strings.TrimSpace(provider)][strings.TrimSpace(model)]
+	if effort := normalizeEffort(setting.ReasoningEffort); effort != "" {
+		return effort
+	}
+	return c.Effort()
+}
+
+// SetEffortOverride sets the process or session override without changing YAML.
+func (c *Config) SetEffortOverride(effort string) {
+	c.effortOverride = normalizeEffort(effort)
+}
+
+func normalizeEffort(effort string) string {
+	return strings.ToLower(strings.TrimSpace(effort))
+}
+
+// SetEffort updates the in-memory global default.
 func (c *Config) SetEffort(effort string) {
-	c.ReasoningEffort = strings.ToLower(strings.TrimSpace(effort))
+	c.ReasoningEffort = normalizeEffort(effort)
 }
 
 // DefaultGoalMaxAttempts bounds how many automatic continuation turns one goal

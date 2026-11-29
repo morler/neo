@@ -1,13 +1,14 @@
 ---
 id: 155
 title: Add a per-model reasoning effort setting that overrides the global default
-status: open
+status: closed
 priority: medium
 labels:
     - feature
     - config
 created: "2026-11-29"
 updated: "2026-11-29"
+closed: "2026-11-29"
 ---
 
 ## 背景

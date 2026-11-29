@@ -56,6 +56,37 @@ func TestEffortAcceptsValuesNeoDoesNotKnow(t *testing.T) {
 	}
 }
 
+func TestEffortForResolvesTheSelectedProviderAndModel(t *testing.T) {
+	cfg := parseEffortConfig(t, `reasoning_effort: medium
+model_settings:
+  anthropic:
+    shared:
+      reasoning_effort: 2048
+    off:
+      reasoning_effort: none
+    fallback:
+      reasoning_effort: " "
+  openai:
+    shared:
+      reasoning_effort: " HIGH "
+`)
+	for _, tc := range []struct{ provider, model, want string }{
+		{"anthropic", "shared", "2048"},
+		{"openai", "shared", "high"},
+		{"anthropic", "off", "none"},
+		{"anthropic", "fallback", "medium"},
+		{"openai", "unlisted", "medium"},
+	} {
+		if got := cfg.EffortFor(tc.provider, tc.model); got != tc.want {
+			t.Errorf("EffortFor(%q, %q) = %q, want %q", tc.provider, tc.model, got, tc.want)
+		}
+	}
+	cfg.SetEffort("")
+	if got := cfg.EffortFor("anthropic", "fallback"); got != "" {
+		t.Errorf("without a model or global value, got %q, want unset", got)
+	}
+}
+
 func TestEffortUnsetByDefault(t *testing.T) {
 	if got := parseEffortConfig(t, "").Effort(); got != "" {
 		t.Fatalf("Effort() = %q, want empty when the key is absent", got)
