@@ -42,6 +42,9 @@ func (m *model) resetConversation() *goal.State {
 	// ag.Clear() drops the transcript and the token accounting together, so
 	// /usage reports a fresh session after /clear instead of the old totals.
 	m.ag.Clear()
+	if m.fileEdits != nil {
+		m.fileEdits.Clear()
+	}
 	m.blocks = nil
 	m.rendered = nil
 	m.clearSelection()

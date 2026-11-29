@@ -73,6 +73,26 @@ so a word `neo run` cannot express is reported when the first request is built.
 - Resuming a session attempts to change into the saved session cwd. If unavailable, Neo warns and stays in the current directory.
 - Session saves happen after each user turn through the TUI `WithAfterSend` callback. When an interactive quit interrupts an active turn, Neo cancels the turn and waits for this save before exiting. If the save fails, Neo keeps the TUI open and lets the user retry by quitting again. A second interrupt while cancellation or a retry is pending forces an immediate exit.
 
+## Session File Edits (`/diff`)
+
+`/diff` shows successful `write_file` and `edit_file` writes from this session,
+including those inside `script`. It groups the coordinator and each writing
+subagent separately, even when they wrote the same path. Each row shows the
+path, added and deleted line totals, and first and last write times. Paths
+inside the session workspace are shown relative to it.
+
+The counters sum each write, not the net change since the first write. An
+edit and its reversal both count; an unchanged rewrite counts as a write with
+zero changed lines. When a write cannot be measured (for example, because the
+old file is unreadable, binary, or exceeds the comparison budget), its row
+and timestamps are still recorded and the missing counts are noted.
+
+This is **not Git diff**. It does not compare the worktree or index and does
+not include manual edits, shell commands, or programs launched through script
+`run()`. It never generates a patch, stages files, or commits. An empty journal
+reports that there were no recorded file writes. Records persist across
+`neo resume` and are reset by `/clear`.
+
 ## Process Boundary
 
 `cmd/neo.run(args, streams)` is the command dispatcher. It installs signal

@@ -392,11 +392,15 @@ func (w WriteFile) Run(ctx context.Context, input map[string]any) (string, error
 	if err != nil {
 		return "", err
 	}
+	actor := fileEditActor(ctx)
+	defer actor.lock()()
+	before, readable := actor.beforeOverwrite(path)
 	if err := atomicWrite(path, []byte(content)); err != nil {
 		return "", err
 	}
 	// Re-stamp so this write does not read as an external change later.
 	w.State.record(path)
+	actor.record(path, before, content, readable, time.Now().UTC())
 	return fmt.Sprintf("wrote %d bytes to %s", len(content), path), nil
 }
 
@@ -438,6 +442,8 @@ func (e EditFile) Run(ctx context.Context, input map[string]any) (string, error)
 	if err != nil {
 		return "", err
 	}
+	actor := fileEditActor(ctx)
+	defer actor.lock()()
 	if e.State.changedSinceRead(path) {
 		return "", fmt.Errorf("edit_file: %s changed since you read it; read it again and redo the edit against its current contents", path)
 	}
@@ -459,6 +465,7 @@ func (e EditFile) Run(ctx context.Context, input map[string]any) (string, error)
 	}
 	// The agent has seen the result of its own edit, so it is not stale.
 	e.State.record(path)
+	actor.record(path, s, out, true, time.Now().UTC())
 	return fmt.Sprintf("edited %s", path), nil
 }
 

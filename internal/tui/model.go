@@ -32,6 +32,7 @@ import (
 
 type Options struct {
 	AfterSend          func() error
+	FileEdits          *tools.FileEdits
 	GoalManager        *goal.Manager
 	GoalPersist        func() error
 	ModelChoices       []ModelChoice
@@ -74,6 +75,10 @@ type Options struct {
 type ScriptSwitcher func(on bool) error
 
 type Option func(*Options)
+
+func WithFileEdits(edits *tools.FileEdits) Option {
+	return func(opts *Options) { opts.FileEdits = edits }
+}
 
 func WithAfterSend(fn func() error) Option {
 	return func(opts *Options) { opts.AfterSend = fn }
@@ -409,6 +414,7 @@ type model struct {
 	skills []skills.Skill
 
 	afterSend           func() error
+	fileEdits           *tools.FileEdits
 	goal                *goal.Manager
 	goalPersist         func() error
 	modelChoices        []ModelChoice
@@ -453,6 +459,7 @@ func newModel(ctx context.Context, ag *agent.Agent, modelTag, version, workingDi
 		files:              newFilePicker(absCWD),
 		skills:             sk,
 		afterSend:          opts.AfterSend,
+		fileEdits:          opts.FileEdits,
 		workflowChanged:    opts.WorkflowChanged,
 		goal:               opts.GoalManager,
 		goalPersist:        opts.GoalPersist,
@@ -470,6 +477,9 @@ func newModel(ctx context.Context, ag *agent.Agent, modelTag, version, workingDi
 		sessionOpener:      opts.SessionOpener,
 		verbose:            opts.Verbose,
 		steer:              ag.Steer,
+	}
+	if m.fileEdits != nil {
+		m.ctx = tools.WithFileEdits(m.ctx, m.fileEdits)
 	}
 	// Welcome banner shown once at the top of scrollback.
 	m.blocks = append(m.blocks, splashBlock{version: version})
@@ -812,6 +822,16 @@ func (m *model) handleSlashCommand(line string) tea.Cmd {
 		return m.openSessionBrowser()
 	case "/usage":
 		m.appendBlock(usageBlock{usage: m.ag.Usage()})
+	case "/diff":
+		if len(parts) != 1 {
+			m.appendBlock(errorBlock{err: fmt.Errorf("/diff takes no arguments; it reports session file writes, not Git changes")})
+			return nil
+		}
+		var rows []tools.FileEdit
+		if m.fileEdits != nil {
+			rows = m.fileEdits.Snapshot()
+		}
+		m.appendBlock(fileEditsBlock{rows: rows, cwd: m.files.root})
 	case "/clear":
 		cleared := m.resetConversation()
 		if cleared != nil {

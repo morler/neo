@@ -1134,6 +1134,7 @@ func runOneChatSession(ctx context.Context, store *session.Store, sess *session.
 		return nil, false
 	}
 	rt := setup.runtime
+	edits := tools.NewFileEdits(setup.sess.FileEdits)
 	var checklist atomic.Pointer[workflow.State]
 	checklist.Store(setup.sess.Workflow)
 	// A goal control can save on the UI loop while a turn finishes and
@@ -1144,11 +1145,13 @@ func runOneChatSession(ctx context.Context, store *session.Store, sess *session.
 		saveMu.Lock()
 		defer saveMu.Unlock()
 		setup.sess.Workflow = checklist.Load()
+		setup.sess.FileEdits = edits.Snapshot()
 		return saveChatSession(ctx, store, setup.sess, rt.ag, rt.goal, setup.cwd, setup.profile.Name)
 	}
 	var next *session.Session
 	target, err := tui.Run(ctx, rt.ag, rt.model, Version, setup.cwd, setup.sk,
 		tui.WithAfterSend(saveSession),
+		tui.WithFileEdits(edits),
 		tui.WithGoalManager(rt.goal),
 		tui.WithGoalPersist(saveSession),
 		tui.WithModelSwitcher(rt.providerName, modelChoices(setup.cfg, rt.providerName), rt.switchModel),

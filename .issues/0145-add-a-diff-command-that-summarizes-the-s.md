@@ -1,7 +1,7 @@
 ---
 id: 145
 title: Add a /diff command that summarizes the session's own file edits
-status: open
+status: closed
 priority: high
 labels:
     - feature
@@ -15,6 +15,7 @@ relations:
         - 147
 created: "2026-11-29"
 updated: "2026-11-29"
+closed: "2026-11-29"
 ---
 
 ## 背景
@@ -39,3 +40,9 @@ README 主打 "From task to verified change"，`MISSION.md` 要求 "showing evid
 ## 不做
 
 不做 `git diff` 的包装、不生成 patch、不做暂存或提交；不推断"哪些改动属于哪一步"（那是 workflow 的事，见 #146）。
+
+## 验证记录
+
+- `/diff` 仅统计成功的 `write_file` / `edit_file`，按协调者和子代理归组，包含首次/末次写入与累计增删行数；外部写入不计。二进制或超出计数预算的写入保留记录并标注。
+- 本地模拟供应商驱动真实 TUI，验证协调者直接写入和子代理脚本写入同一文件时分组保存，以及恢复后 `/clear` 清除记录。另有行数边界、失败不计、并发、恢复归组、TUI 空状态测试；定向用例连续通过 15 次。
+- `go build ./...`、`go test -race ./...`、`go vet ./...` 通过；固定 prompt 预算仍为 8,259 和 9,971 字节，工具 schema 不变。

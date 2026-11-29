@@ -171,7 +171,7 @@ func (s *Supervisor) admitAndRegister(input string, call tools.CallMetadata, gen
 }
 
 func (s *Supervisor) runAgent(ctx context.Context, id int, dir, input string, opts RunOptions) (string, bool, string) {
-	cctx, cancel := context.WithTimeout(ctx, s.budget.MaxWall)
+	cctx, cancel := context.WithTimeout(tools.WithSubagentFileEdits(ctx, id), s.budget.MaxWall)
 	defer cancel()
 
 	ch := make(chan AgentEvent, 64)

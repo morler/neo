@@ -28,6 +28,7 @@ var baseSlashCommands = []slashCommand{
 	{"/quit", "save and exit (also /exit)"},
 	{"/sessions", "switch to another saved session"},
 	{"/usage", "show session token usage and cache hits"},
+	{"/diff", "show file writes from this session (not Git)"},
 }
 
 var keyBindings = []struct {

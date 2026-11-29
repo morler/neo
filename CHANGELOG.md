@@ -6,6 +6,10 @@ All notable changes to Neo will be documented in this file.
 
 ### Added
 
+- `/diff` summarizes this session’s `write_file` and `edit_file` writes,
+  including script calls and separate subagent groups; it is not a Git diff
+  (#145).
+
 - Goal continuations include unfinished items from the latest workflow
   checklist, including after session resume (#144).
 

@@ -7,7 +7,7 @@ Neo stores resumable conversations under `~/.neo/sessions/` by default.
 | File | Purpose |
 | --- | --- |
 | `index.json` | Metadata index used by `neo sessions`. |
-| `<session-id>.json` | Full session metadata, transcript, usage, and the optional goal and workflow checklist. |
+| `<session-id>.json` | Full session metadata, transcript, usage, and optional goal, workflow checklist, and file-write summary. |
 
 Session files are written atomically with a sibling temp file and rename.
 
@@ -126,6 +126,14 @@ The top-level `workflow` object is optional and independent of `goal`. Older
 sessions without it show no checklist. `/clear` removes both objects from the
 next session save. The restored checklist does not change the system prompt;
 unfinished items are only included on [goal continuation turns](goals.md#workflow-context).
+
+## File Writes
+
+The optional top-level `file_edits` array holds the per-path, per-actor counts
+and timestamps for [the `/diff` command](cli.md#session-file-edits-diff). It
+contains no file content, is not part of the session index, and is not sent
+to the model. Older sessions without the field have no recorded writes;
+`/clear` removes the journal from the next save.
 
 ## Visible Prompt Text
 
