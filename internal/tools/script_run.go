@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -124,7 +125,7 @@ func (r runResult) summary() string {
 func (s Script) runTool(ctx context.Context, calls *subCallCounter) moejs.NativeFunc {
 	parent, _ := CallMetadataFrom(ctx)
 	return func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		argv, timeout, err := runArgs(r, args)
+		argv, timeout, dir, err := runArgs(r, args)
 		id := calls.next(parent.ToolUseID)
 		// The start is reported before the program runs, because a command can
 		// take minutes: a UI that only hears the end cannot show it as running,
@@ -147,7 +148,7 @@ func (s Script) runTool(ctx context.Context, calls *subCallCounter) moejs.Native
 		// root decides whether the script exists at all. There is deliberately no
 		// per-command approval here: Neo does not parse programs, so a matcher
 		// that saw them could only look like containment it does not provide.
-		result, runErr := runBounded(ctx, s.CWD, argv, timeout)
+		result, runErr := runBounded(ctx, s.runDir(dir), argv, timeout)
 		if runErr != nil {
 			report(runErr.Error(), true)
 			return engine.Undefined(), runErr
@@ -171,45 +172,84 @@ func (s Script) runTool(ctx context.Context, calls *subCallCounter) moejs.Native
 	}
 }
 
-// runArgs reads run(argv[, timeoutSeconds]) from the realm. Everything is
-// converted before the program starts, so the script cannot change what runs.
-func runArgs(r *engine.Realm, args []engine.Value) ([]string, time.Duration, error) {
+// runArgs reads run(argv[, timeoutSeconds | options]) from the realm. Everything
+// is converted before the program starts, so the script cannot change what runs.
+func runArgs(r *engine.Realm, args []engine.Value) ([]string, time.Duration, string, error) {
 	timeout := DefaultRunTimeout
 	if len(args) == 0 {
-		return nil, timeout, errors.New(`run needs an argv array, for example run(["go", "test", "./..."])`)
+		return nil, timeout, "", errors.New(`run needs an argv array, for example run(["go", "test", "./..."])`)
 	}
 	converted, ok := r.ToGo(args[0]).([]any)
 	if !ok {
-		return nil, timeout, errors.New("run's first argument must be an array of strings")
+		return nil, timeout, "", errors.New("run's first argument must be an array of strings")
 	}
 	argv := make([]string, 0, len(converted))
 	for _, item := range converted {
 		text, ok := item.(string)
 		if !ok {
-			return nil, timeout, fmt.Errorf("run's argv must hold only strings, got %T", item)
+			return nil, timeout, "", fmt.Errorf("run's argv must hold only strings, got %T", item)
 		}
 		argv = append(argv, text)
 	}
-	if len(args) > 1 {
-		raw := r.ToGo(args[1])
-		// Every other global in a script takes a named-argument object, so the
-		// obvious mistake is run([...], {timeout: 10}) even though run()'s second
-		// argument is a number. The object can only mean the timeout, so it is
-		// read rather than rejected: #130.
-		if options, ok := raw.(map[string]any); ok {
-			named, present := options["timeout"]
-			if !present || named == nil {
-				return nil, timeout, errors.New(runTimeoutShapeHint)
-			}
-			raw = named
-		}
-		seconds, err := runSeconds(raw)
-		if err != nil {
-			return nil, timeout, err
-		}
-		timeout = seconds
+	if len(args) == 1 {
+		return argv, timeout, "", nil
 	}
-	return argv, timeout, nil
+	raw := r.ToGo(args[1])
+	// Every other global in a script takes a named-argument object, so the
+	// obvious spelling is run([...], {timeout: 10, cwd: "..."}). The object has
+	// two meanings here, so both are read rather than rejected: #130 for the
+	// timeout, #139 for cwd. Ignoring a cwd the caller passed would run the
+	// program in a directory it did not choose.
+	if options, ok := raw.(map[string]any); ok {
+		var dir string
+		hasCwd := false
+		if v, present := options["cwd"]; present && v != nil {
+			text, isString := v.(string)
+			if !isString {
+				// A cwd error has to name cwd: the timeout hint would send the
+				// caller to fix the one key that is already right.
+				return nil, timeout, "", fmt.Errorf(`run's cwd must be a directory path, got %T: write run(["prog", "arg"], {cwd: ".", timeout: 10})`, v)
+			}
+			dir, hasCwd = text, true
+		}
+		named, present := options["timeout"]
+		if !present || named == nil {
+			// A caller that named only a directory still asked for a program to
+			// run. Accepting it is the measured failure from #139, and the
+			// default timeout already bounds the call.
+			if hasCwd {
+				return argv, timeout, dir, nil
+			}
+			return nil, timeout, "", errors.New(runTimeoutShapeHint)
+		}
+		seconds, err := runSeconds(named)
+		if err != nil {
+			return nil, timeout, "", err
+		}
+		return argv, seconds, dir, nil
+	}
+	seconds, err := runSeconds(raw)
+	if err != nil {
+		return nil, timeout, "", err
+	}
+	return argv, seconds, "", nil
+}
+
+// runDir resolves a cwd the script passed against the script's own working
+// directory, the same rule resolvePath uses for file tools, so "./sub" means one
+// thing whether it reaches read_file or run(). An absolute path is taken as
+// written, and an empty one keeps the script's directory.
+func (s Script) runDir(dir string) string {
+	if dir == "" {
+		return s.CWD
+	}
+	if filepath.IsAbs(dir) {
+		return dir
+	}
+	if s.CWD == "" {
+		return dir
+	}
+	return filepath.Join(s.CWD, dir)
 }
 
 // runTimeoutShapeHint names both accepted spellings. An error that only says

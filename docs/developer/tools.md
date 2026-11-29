@@ -153,6 +153,16 @@ and it can only mean the timeout. An object without a usable `timeout` is an
 error that names both accepted spellings rather than only reporting the type it
 received, because the convention was the thing the caller got wrong.
 
+That object also takes `cwd`, so a script can start one program somewhere other
+than the session's directory: `run(["git", "status"], {cwd: "/some/checkout"})`.
+The key is read, not ignored, because ignoring it would run the command in a
+directory the caller did not choose. A relative `cwd` resolves against the
+script's working directory, the same rule the file tools use for a path, and an
+absolute one is taken as written. A `cwd` that is not a string is reported as a
+`cwd` error rather than as a timeout error, and an object that names either key
+is accepted without the other, so `run(["ls"], {cwd: "."})` runs with the default
+timeout.
+
 A request above the ceiling is clamped rather than rejected, so an over-eager
 number still runs the command instead of wasting a turn. A value that is not a
 positive number is an error, as is one too small to survive the conversion to a

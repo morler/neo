@@ -6,6 +6,15 @@ All notable changes to Neo will be documented in this file.
 
 ### Added
 
+- `run()` in a script accepts `cwd` alongside `timeout`:
+  `run(["git", "status"], {cwd: "/some/checkout", timeout: 30})` starts the program
+  there instead of in the session directory. A relative `cwd` resolves against
+  the script's working directory, the same rule the file tools use. Before this,
+  an object whose only key was `cwd` was rejected with a timeout-shape error, and
+  an object that also carried `timeout` silently ignored the directory, so the
+  command ran somewhere the script did not choose. A non-string `cwd` now names
+  `cwd` in its error rather than `timeout`.
+
 - Transcript text in the TUI can now be selected with the mouse and copied.
   Mouse reporting has to stay on for the wheel to scroll the alt-screen
   transcript, which meant a plain drag reached the program instead of the

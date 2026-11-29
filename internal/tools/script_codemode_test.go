@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -215,23 +216,98 @@ func TestSoloRunAcceptsAnOptionsObject(t *testing.T) {
 	}
 }
 
-// TestSoloRunTeachesTheTimeoutShape pins the other half: when the object has no
-// usable timeout, the error has to name a spelling that works. "got
+// TestSoloRunTeachesTheTimeoutShape pins the other half: when the object names
+// nothing run() can use, the error has to name a spelling that works. "got
 // map[string]interface {}" alone leaves the script to guess the convention that
 // it just got wrong.
 func TestSoloRunTeachesTheTimeoutShape(t *testing.T) {
 	s := codeModeScript(t, t.TempDir())
-	_, err := s.Run(context.Background(), map[string]any{
-		"source": `run(["echo", "hi"], {cwd: "."})`,
-	})
-	if err == nil {
-		t.Fatal("an object without a timeout was accepted")
-	}
-	for _, want := range []string{"{timeout: 10}", `run(["prog", "arg"], 10)`} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("error %q does not offer %q", err, want)
+	for _, source := range []string{`run(["echo", "hi"], {})`, `run(["echo", "hi"], {timeout: null})`} {
+		_, err := s.Run(context.Background(), map[string]any{"source": source})
+		if err == nil {
+			t.Fatalf("%s was accepted", source)
+		}
+		for _, want := range []string{"{timeout: 10}", `run(["prog", "arg"], 10)`} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error %q does not offer %q", err, want)
+			}
 		}
 	}
+}
+
+// TestSoloRunAcceptsACwd is the measured failure behind #139: a script wrote
+// run(["ls", "-la"], {cwd: "/some/checkout"}), which the timeout error rejected
+// even though the only thing wrong was that it did not also name a timeout.
+//
+// The target is a sibling of the script directory on purpose: an earlier version
+// returned the script directory for an absolute cwd, and a test that used the
+// script directory as the target would pass anyway.
+func TestSoloRunAcceptsACwd(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "script")
+	other := filepath.Join(root, "other")
+	for _, d := range []string{dir, other} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := codeModeScript(t, dir)
+	out, err := s.Run(context.Background(), map[string]any{
+		"source": `run(["pwd"], {cwd: ` + strconv.Quote(other) + `}).stdout.trim()`,
+	})
+	if err != nil {
+		t.Fatalf("a cwd without a timeout was rejected: %v", err)
+	}
+	if want := realPath(t, other); out != want {
+		t.Fatalf("pwd = %q, want %q", out, want)
+	}
+}
+
+// TestSoloRunResolvesACwdAgainstTheScriptDirectory keeps run() and the file tools
+// on one rule: a relative directory is joined to the script's working directory
+// rather than left to the process directory.
+func TestSoloRunResolvesACwdAgainstTheScriptDirectory(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := codeModeScript(t, dir)
+	out, err := s.Run(context.Background(), map[string]any{
+		"source": `run(["pwd"], {cwd: "sub", timeout: 5}).stdout.trim()`,
+	})
+	if err != nil {
+		t.Fatalf("a relative cwd was rejected: %v", err)
+	}
+	if want := realPath(t, sub); out != want {
+		t.Fatalf("pwd = %q, want %q", out, want)
+	}
+}
+
+// TestSoloRunRejectsAnInvalidCwd keeps the new key from becoming a silent one: a
+// cwd that is not a string is reported as a cwd error, not as a timeout error.
+func TestSoloRunRejectsAnInvalidCwd(t *testing.T) {
+	s := codeModeScript(t, t.TempDir())
+	_, err := s.Run(context.Background(), map[string]any{
+		"source": `run(["pwd"], {cwd: 5, timeout: 5})`,
+	})
+	if err == nil {
+		t.Fatal("a numeric cwd was accepted")
+	}
+	if !strings.Contains(err.Error(), "cwd") {
+		t.Fatalf("error %q does not mention cwd", err)
+	}
+}
+
+// realPath resolves symlinks so the comparison holds on a platform whose temp
+// directory lives behind one.
+func realPath(t *testing.T, path string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
 }
 
 // TestSoloToolArgumentShapeIsTaught is the other measured failure, after #94
