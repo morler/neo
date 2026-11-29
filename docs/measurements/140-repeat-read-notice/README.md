@@ -80,6 +80,62 @@ feature that measures zero on the shape it was built for is not evidence of a
 saving. Those run files were removed when the fixture was replaced; the figures
 are kept here because they are the reason `twice` exists.
 
+## The second pass: fixing the wording
+
+The first pass left one explanation open: the notice might simply have been
+misleading. It was, in a way nobody had checked. In code mode the tool result is
+the **script's return value**, not the `read_file` text, so a read whose output
+the script dropped never entered the model's context. The old notice still said
+"its full text is already in this conversation", which was false exactly there.
+
+Two corrections followed:
+
+- **Provenance.** `recordWhole` now records whether the delivery reached the
+  transcript, which only a top-level read does; `hostTool` marks the context it
+  passes to every script global, so `read_file` can tell the two apart. The
+  notice has two forms and each claims only what is true: "copy already in this
+  conversation" after a top-level read, "this session read it; the earlier text
+  is not in the conversation" after one inside a script.
+- **Wording.** The instruction to "refer to that copy" is gone; it named an
+  action the model could not always take.
+
+### The model understands the new notice
+
+Asked directly, with the notice text quoted and one sentence allowed:
+
+> 这个结果说明 a.txt 自上次读取后没有改动，我之前拿到的全文仍然有效。因此我直接使用会话中已有的内容，不再重复读取；只有确实需要重新读时才传 `offset: 1`。
+
+So the wording is not the problem. It is understood, and it is still rejected
+under load.
+
+### And it still costs more
+
+Seven runs per arm on the same `twice` fixture, the before arm at HEAD and the
+after arm with the corrected notice enabled (`NEO_REPEAT_READ_NOTICE=1`):
+
+| arm | success | requests | tool bytes | input tokens | notices |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| before | 7/7 | **6** (5–7) | 25,467 | **52,383** | 8 |
+| after | 7/7 | **10** (5–17) | 28,312 | 90,815 | 15 |
+
+The notices fire twice as often, so the new text is reaching the model and being
+acted on. The bill moves the same way it did before: requests 6 → 10, input
+52k → 91k. The extra round trips are not more reads of the same file:
+`read_file` rises from 3–6 to 6–10 **and `grep` from 0–2 to 1–8**. Told it
+already holds the file, the model goes looking for a second opinion.
+
+### What that rules out
+
+The first pass could be blamed on a false claim and a bad instruction. Both are
+fixed, the model demonstrably understands the replacement, and the cost is
+unchanged. What is left is the mechanism itself: **a notice that removes a body
+from the next request pays for it in confirmation work**, and on this model that
+confirmation costs more than the body.
+
+That also explains why the earlier `once` fixture measured zero: without a second
+pass over the file the notice never fires, and where it does fire the model
+answers it with a fresh tool call.
+
 ## What real sessions say about the frequency
 
 The fifteen task runs above are a small sample of one model on one provider. The
@@ -97,11 +153,12 @@ rebuilds its answer from fresh reads, the round trips cost more than the body.
 
 The pre-registered rule was "任务成功率不降且端到端用量下降才保留；若出现补读导致请求数上升，记录为不引入".
 
-- Success held: 6/6 on `twice`, 10/10 on `once`.
-- End-to-end usage did not fall: on the fixture that exercises the notice,
-  requests went 6.5 → 10 and input 37k → 52k, and even tool bytes did not improve
-  at the median (17.7 KB → 18.1 KB). On the fixture that does not, the feature
-  measured zero.
+- Success held in both passes: 6/6 and 7/7 on `twice`, 10/10 on `once`.
+- End-to-end usage did not fall in either wording: requests 6.5 → 10 (old text)
+  and 6 → 10 (corrected text), input 37k → 52k and 52k → 91k.
+- The second pass removes the two explanations the first one admitted — a false
+  claim about where the text lives, and an instruction the model could not always
+  follow — and the cost stays. The wording was understood; it was not obeyed.
 
 The mechanism, the tests, and the reset hooks are kept as the record of the
 attempt; the notice path is **not** reached in a default session. `docs/design/token-budget.md`
@@ -110,19 +167,20 @@ before/after, and this one does not have it.
 
 ### What a later attempt should try instead
 
-The failure is in the follow-up, not the notice. The model treated "your copy is
-already in context" as "go build the answer from scratch somewhere else". Two
-narrower shapes are worth a run:
+The failure is in the follow-up, not the notice. The model, told it already holds
+the file, answers by looking for a second opinion — `grep` after `read_file` —
+and that confirmation costs more than the body it saved. Silent wording is the
+remaining untested variant:
 
-- **Notice only the bytes, not the advice.** Answer with the file's line count
-  and a pointer to the earlier tool call, and say nothing about referring to it.
-  Silence removes the instruction the model over-applied.
-- **Suppress only within one turn.** The costly reads are back-to-back repeats
-  inside a single turn; across turns the model has already moved on. A
-  turn-scoped record is also immune to the compaction question, since the
-  transcript cannot be rewritten mid-turn.
+- **Notice the bytes, not the advice.** Return only the line count and "unchanged
+  since the earlier read", with no next step at all. The revised text removed one
+  instruction; removing the sentence entirely is a different experiment.
+- **Suppress only within one turn.** The costly repeats are back-to-back inside a
+  single turn. A turn-scoped record is also immune to the compaction question,
+  since the transcript cannot be rewritten mid-turn.
 
-Either needs the same fixture and the same pre-registered rule.
+Both are narrower than what was measured, and neither is supported by evidence
+yet. Either needs the same fixture and the same pre-registered rule.
 
 ## Reproducing
 
@@ -136,7 +194,8 @@ Either needs the same fixture and the same pre-registered rule.
 
 ## Caveats
 
-- One model, one provider, six runs per arm on `twice` and five on `once`. The
+- One model, one provider. Two wording passes: six runs per arm, then seven per
+  arm with the corrected notice. Five runs on `once`. The
   `twice` request counts separate at the median (6.5 vs 10) but one after run
   reached 4, so the sample cannot call it a step change. The direction is
   consistent; the size is not measured.

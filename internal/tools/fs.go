@@ -43,8 +43,16 @@ type fileState struct {
 	mu    sync.Mutex
 	seen  map[string]fileStamp
 	whole map[string]bool
-	// NoticeRepeats turns the repeat-read notice on. Off by default; see the
-	// type comment for the measurement that decided it.
+	// inTranscript marks the files whose body reached the conversation, which
+	// only a top-level read does: inside a script the tool result is the
+	// script's return value, so a read whose text the script dropped never
+	// entered the model's context. The notice may only claim what this records.
+	inTranscript map[string]bool
+	// NoticeRepeats turns the repeat-read notice on. Off by default, and the
+	// measurement behind that is two passes deep
+	// (docs/measurements/140-repeat-read-notice): the notice is understood and
+	// still costs more, because the model answers it with a fresh tool call.
+	// NEO_REPEAT_READ_NOTICE=1 keeps the arm runnable without patching the tool.
 	NoticeRepeats bool
 }
 
@@ -56,7 +64,12 @@ type fileStamp struct {
 }
 
 func newFileState() *fileState {
-	return &fileState{seen: map[string]fileStamp{}, whole: map[string]bool{}}
+	return &fileState{
+		seen:          map[string]fileStamp{},
+		whole:         map[string]bool{},
+		inTranscript:  map[string]bool{},
+		NoticeRepeats: os.Getenv("NEO_REPEAT_READ_NOTICE") == "1",
+	}
 }
 
 func stamp(path string) (fileStamp, bool) {
@@ -93,10 +106,10 @@ func (s *fileState) record(path string) {
 	s.mu.Unlock()
 }
 
-// recordWhole notes a delivery that carried every line of the file: the body is
-// in the transcript now, so a later whole-file read of the same stamp can be
-// answered with a notice instead of a second copy.
-func (s *fileState) recordWhole(path string) {
+// recordWhole notes a delivery that carried every line of the file. inTranscript
+// says whether that delivery reached the model: a top-level read does, and a
+// read inside a script does not unless the script returned the text.
+func (s *fileState) recordWhole(path string, inTranscript bool) {
 	if s == nil {
 		return
 	}
@@ -108,27 +121,33 @@ func (s *fileState) recordWhole(path string) {
 	s.mu.Lock()
 	s.seen[key] = current
 	s.whole[key] = true
+	s.inTranscript[key] = inTranscript
 	s.mu.Unlock()
 }
 
-// reusedWhole reports whether this file's whole content is already in the
-// transcript at its current stamp. A file that changed is not a repeat: the
-// model is entitled to the new bytes.
-func (s *fileState) reusedWhole(path string) bool {
+// reusedWhole reports whether this file was already delivered in full and has
+// not changed. The second return says whether that delivery is in the
+// transcript, which decides what a notice may claim: a body the model never
+// received cannot be pointed at.
+func (s *fileState) reusedWhole(path string) (repeat, inTranscript bool) {
 	if s == nil {
-		return false
+		return false, false
 	}
 	current, ok := stamp(path)
 	if !ok {
-		return false
+		return false, false
 	}
 	key := stateKey(path)
 	s.mu.Lock()
 	enabled := s.NoticeRepeats
 	whole := s.whole[key]
 	previous, tracked := s.seen[key]
+	inTranscript = s.inTranscript[key]
 	s.mu.Unlock()
-	return enabled && whole && tracked && current == previous
+	if !enabled || !whole || !tracked || current != previous {
+		return false, false
+	}
+	return true, inTranscript
 }
 
 // Reset forgets every read, so the next read of any file returns its body
@@ -141,6 +160,7 @@ func (s *fileState) Reset() {
 	s.mu.Lock()
 	s.seen = map[string]fileStamp{}
 	s.whole = map[string]bool{}
+	s.inTranscript = map[string]bool{}
 	s.mu.Unlock()
 }
 
@@ -219,8 +239,10 @@ func (r ReadFile) Run(ctx context.Context, input map[string]any) (string, error)
 		reserve = firstPageMarker(MaxReadBytes, MaxReadBytes)
 	}
 	offset, limit := optInt(input, "offset"), optInt(input, "limit")
-	if offset <= 0 && limit <= 0 && r.State.reusedWhole(path) {
-		return repeatedReadNotice(path), nil
+	if offset <= 0 && limit <= 0 {
+		if repeat, inTranscript := r.State.reusedWhole(path); repeat {
+			return repeatedReadNotice(path, inTranscript, r.insideScript(ctx)), nil
+		}
 	}
 	out, nextOffset, nextLimit, err := readFileWindow(ctx, path, offset, limit, raw, reserve)
 	if err != nil {
@@ -235,7 +257,7 @@ func (r ReadFile) Run(ctx context.Context, input map[string]any) (string, error)
 	// this file, not that it saw all of it. Only a delivery that started at the
 	// first line and needed no continuation covered the whole file.
 	if offset <= 0 && nextOffset == 0 {
-		r.State.recordWhole(path)
+		r.State.recordWhole(path, !r.insideScript(ctx))
 	} else {
 		r.State.record(path)
 	}
@@ -439,8 +461,25 @@ func firstPageMarker(offset, limit int) string {
 // the file, so the notice can never trap the model on a path it cannot re-open.
 // It is the continuation marker's sibling in size and shape, and for the same
 // reason — it stays in the transcript for the rest of the session.
-func repeatedReadNotice(path string) string {
-	return fmt.Sprintf("[read_file: %s is unchanged and its full text was already delivered in this conversation; refer to that copy. To read it again anyway, pass offset: 1]", path)
+func repeatedReadNotice(path string, inTranscript, insideScript bool) string {
+	// The claim is the whole point, so each case says only what is true. A body
+	// the model already holds can be pointed at; one read inside a script that
+	// dropped the text cannot, because the tool result was the script's return
+	// value, not the file.
+	if inTranscript {
+		return fmt.Sprintf("[read_file: %s has not changed since the copy already in this conversation; use that copy, or pass offset: 1 to read it again]", path)
+	}
+	if insideScript {
+		return fmt.Sprintf("[read_file: %s has not changed since this session read it; the earlier text is not in the conversation, so return the part you need from this read]", path)
+	}
+	return fmt.Sprintf("[read_file: %s has not changed since this session read it; the earlier text is not in this conversation, so pass offset: 1 to read it again]", path)
+}
+
+// insideScript reports whether this read is running inside the script tool.
+// hostTool runs every script global with the parent call's context, so the
+// marker is present exactly for those calls.
+func (r ReadFile) insideScript(ctx context.Context) bool {
+	return FromScript(ctx)
 }
 
 // tooLargeAdvice turns a failed window into the next call the model can make:

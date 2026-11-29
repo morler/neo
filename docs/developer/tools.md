@@ -17,13 +17,22 @@ Neo exposes a small built-in tool surface to the model.
 
 A repeated whole-file read of a file unchanged since it was delivered in full can
 answer with a one-line notice instead of the body. It is **off by default**: #140
-measured it and the model paid the saved bytes back in extra round trips, so no
-session reaches that path unless `ReadFile.EnableRepeatNotice` is called (see
-`docs/measurements/140-repeat-read-notice`). The coverage record underneath is
-still maintained, because it is what makes an edit invalidate the claim and what
-a narrower notice would build on. Ranged reads never record full coverage, and
-`/clear` or a compaction that rewrites the transcript resets the record, so a
-notice can never point at content the model can no longer see.
+measured it twice — once with the original text, once after the text was
+corrected and the model was shown to understand it — and both times the model
+answered the notice with extra confirmation calls that cost more than the body it
+saved. No session reaches that path unless `ReadFile.EnableRepeatNotice` is
+called (see `docs/measurements/140-repeat-read-notice`).
+
+Two things about the record underneath are worth knowing, because they are
+correctness rules rather than tuning:
+
+- Only a **top-level** read records that the text reached the transcript. A read
+  inside a script returns into the script, and its text reaches the model only if
+  the script returns it, so the notice has a separate form for that case and
+  never claims a copy the model is holding when it is not.
+- A write drops the whole-file claim, so an edit cannot leave the previous body
+  looking current. Ranged reads never record full coverage, and `/clear` or a
+  compaction that rewrites the transcript resets the record entirely.
 
 The default surface is **code mode**: the model acts by writing code in the
 `script` tool, which carries `run()` for programs, a console, and one interpreter

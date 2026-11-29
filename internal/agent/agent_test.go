@@ -1989,7 +1989,7 @@ func TestAgent_ClearDropsReadCoverage(t *testing.T) {
 	if out := runRead(t, read, path); !strings.Contains(out, "body") {
 		t.Fatalf("first read = %q", out)
 	}
-	if out := runRead(t, read, path); !strings.Contains(out, "unchanged") {
+	if out := runRead(t, read, path); !strings.Contains(out, "has not changed") {
 		t.Fatalf("second read = %q, want a notice before clear", out)
 	}
 	ag.Clear()
@@ -2023,7 +2023,7 @@ func TestAgent_CompactionThatChangesNothingKeepsCoverage(t *testing.T) {
 	if _, err := ag.Send(context.Background(), "go"); err != nil {
 		t.Fatal(err)
 	}
-	if out := runRead(t, read, path); !strings.Contains(out, "unchanged") {
+	if out := runRead(t, read, path); !strings.Contains(out, "has not changed") {
 		t.Fatalf("read = %q: a no-op compaction leaves the transcript's copy in place", out)
 	}
 }

@@ -29,7 +29,7 @@ mkdir -p "$work" "$ws/runs"
 cp -r "$fixture/." "$work/"
 
 code=0
-( cd "$work" && NEO_LOG="$base.log" "$neo" run --json --effort "${EFFORT:-low}" --timeout "${TIMEOUT:-6m}" "$prompt" >"$base.json" 2>"$base.err" ) || code=$?
+( cd "$work" && NEO_LOG="$base.log" NEO_REPEAT_READ_NOTICE="${NEO_REPEAT_READ_NOTICE:-0}" "$neo" run --json --effort "${EFFORT:-low}" --timeout "${TIMEOUT:-6m}" "$prompt" >"$base.json" 2>"$base.err" ) || code=$?
 echo "$code" >"$base.exit"
 "$ws/reduce.sh" "$base" "$arm" >"$base.summary.json"
 jq -r --arg arm "$arm" --arg label "$label" --arg task "$task" '[ $arm, $task, $label,

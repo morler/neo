@@ -9,6 +9,22 @@ import (
 )
 
 type executionContextKey struct{}
+type scriptCallKey struct{}
+
+// WithScriptCall marks the context of a tool invoked from inside the script
+// tool. Only the script sets it, so a tool can tell "the model called me" from
+// "a script called me" without the script's own bookkeeping leaking into
+// schemas or results.
+func WithScriptCall(ctx context.Context) context.Context {
+	return context.WithValue(ctx, scriptCallKey{}, true)
+}
+
+// FromScript reports whether this call came through the script tool.
+func FromScript(ctx context.Context) bool {
+	inScript, _ := ctx.Value(scriptCallKey{}).(bool)
+	return inScript
+}
+
 type conversationGenerationKey struct{}
 
 // CallMetadata identifies one model-requested tool execution. It is carried

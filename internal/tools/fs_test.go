@@ -919,7 +919,7 @@ func TestReadFile_RangedReadIsNeverSuppressed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "unchanged") || !strings.Contains(out, "b") || !strings.Contains(out, "c") {
+	if strings.Contains(out, "has not changed") || !strings.Contains(out, "b") || !strings.Contains(out, "c") {
 		t.Fatalf("ranged read = %q, want its window, never the notice", out)
 	}
 }
@@ -958,7 +958,7 @@ func TestReadFile_RawAndGutterReadsShareCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "unchanged") {
+	if !strings.Contains(out, "has not changed") || !strings.Contains(out, "already in this conversation") {
 		t.Fatalf("out = %q, want the notice: a raw whole read delivers every line too", out)
 	}
 }
@@ -998,7 +998,7 @@ func TestFileState_ResetBringsTheBodyBack(t *testing.T) {
 	if _, err := read.Run(context.Background(), map[string]any{"path": path}); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ := read.Run(context.Background(), map[string]any{"path": path}); !strings.Contains(out, "unchanged") {
+	if out, _ := read.Run(context.Background(), map[string]any{"path": path}); !strings.Contains(out, "has not changed") {
 		t.Fatalf("out = %q, want a notice before the reset", out)
 	}
 	read.ReadStateReset()
@@ -1018,5 +1018,64 @@ func TestRegistry_ReadStateResetCoversFileTools(t *testing.T) {
 	}
 	if NewRegistry(Grep{Root: "."}).ReadStateReset() {
 		t.Fatal("a registry without file tools has nothing to reset")
+	}
+}
+
+// Inside a script the tool result is the script's return value, so a read whose
+// text the script dropped never reached the conversation. The notice must not
+// claim otherwise: that claim is what sent the measured runs off to rebuild their
+// answer, and it was false.
+func TestReadFile_ScriptReadNeverClaimsTheTextIsInContext(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "dropped.txt")
+	if err := os.WriteFile(path, []byte("body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := noticeState()
+	files := []Tool{
+		ReadFile{State: state}, WriteFile{State: state}, EditFile{State: state},
+	}
+	script := NewScript(files)
+	script.CWD = dir
+
+	// Read inside a script and drop the text: only a placeholder comes back.
+	if _, err := script.Run(context.Background(), map[string]any{
+		"source": `tools.read_file({path: "dropped.txt"}); "read it, did not keep it"`,
+	}); err != nil {
+		t.Fatalf("script read: %v", err)
+	}
+
+	out, err := ReadFile{State: state}.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "already in this conversation") {
+		t.Fatalf("read = %q, want no claim that the text reached the model", out)
+	}
+	if !strings.Contains(out, "has not changed") {
+		t.Fatalf("read = %q, want the notice that the file is unchanged", out)
+	}
+	if !strings.Contains(out, "not in this conversation") {
+		t.Fatalf("read = %q, want the notice to say where the earlier text is", out)
+	}
+}
+
+// A top-level read does put the body in the transcript, so its repeat may point
+// at the copy the model is holding.
+func TestReadFile_TopLevelReadPointsAtTheTranscriptCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kept.txt")
+	if err := os.WriteFile(path, []byte("body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := ReadFile{State: noticeState()}
+	if _, err := read.Run(context.Background(), map[string]any{"path": path}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := read.Run(context.Background(), map[string]any{"path": path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "already in this conversation") {
+		t.Fatalf("read = %q, want the transcript claim for a top-level read", out)
 	}
 }

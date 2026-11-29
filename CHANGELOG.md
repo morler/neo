@@ -9,10 +9,17 @@ All notable changes to Neo will be documented in this file.
 - `edit_file` and `write_file` now drop the record that a file was delivered in
   full. Before this, an edit stamped the new content as "already seen", so a later
   whole-file read could be told its copy was current even though the model had
-  never received the bytes the edit wrote. The record is what a narrower repeat-read
-  notice would build on (#140); the notice itself is off, because the measurement
-  in `docs/measurements/140-repeat-read-notice` showed the model answering a
-  "already in context" notice with extra round trips that cost more than the body.
+  never received the bytes the edit wrote (#140).
+
+- Read tracking now distinguishes a top-level read, whose text reaches the
+  transcript, from one inside a script, whose text reaches the model only if the
+  script returns it. A repeat-read notice that pointed at "the copy in this
+  conversation" after a script read was pointing at nothing.
+
+- The repeat-read notice itself stays off. It was measured twice, the second time
+  after the wording was corrected and the model was shown to understand it; both
+  passes cost 6 to 10 requests and 52k to 91k input tokens against 6 and 52k
+  without it. See `docs/measurements/140-repeat-read-notice`.
 
 ### Added
 

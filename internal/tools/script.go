@@ -381,7 +381,7 @@ func (s Script) hostTool(ctx context.Context, t Tool, calls *subCallCounter, cal
 			return engine.Undefined(), err
 		}
 
-		out, err := t.Run(ctx, input)
+		out, err := t.Run(WithScriptCall(ctx), input)
 		if err != nil {
 			report(id, name, input, err.Error(), true, true)
 			return engine.Undefined(), err
