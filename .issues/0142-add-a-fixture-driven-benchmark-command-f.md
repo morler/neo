@@ -1,7 +1,7 @@
 ---
 id: 142
 title: Add a fixture-driven benchmark command for the measurements workflow
-status: open
+status: closed
 priority: high
 labels:
     - feature
@@ -13,6 +13,7 @@ relations:
         - 152
 created: "2026-11-29"
 updated: "2026-11-29"
+closed: "2026-11-29"
 ---
 
 ## 背景
@@ -36,3 +37,9 @@ updated: "2026-11-29"
 ## 不做
 
 不做 CI 性能门禁（`docs/performance.md` 已说明为什么不做可 flaky 的时机门禁）；不做显著性检验；不引入 provider 抽象层。
+
+## 验证记录
+
+- `BENCH_TIMEOUT=2m just bench docs/measurements/142-fixture-benchmark/fixture`：真实回放 #132 的 `narrow-read`，两组各 5 轮，10/10 通过。逐轮 CSV、环境差异和历史对照见 `docs/measurements/142-fixture-benchmark/`。请求、prompt token 与工具结果字节中位数同量级；请求数排序未复现。
+- `python3 scripts/test_bench.py -v`：4 项离线测试通过，覆盖默认五轮、工作区隔离、判据、失败留档以及复跑。
+- `go test ./...` 通过；两项 prompt 预算实测 8,259/8,500 与 9,971/10,000 字节。未改 Neo 本体。

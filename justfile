@@ -40,6 +40,10 @@ test-verbose:
 performance:
     ./scripts/performance.sh
 
+# Run a fixture-driven provider measurement (not a CI performance gate)
+bench fixture_dir:
+    python3 scripts/bench.py {{ quote(fixture_dir) }}
+
 # Run codex in a Docker Sandbox for this repo, with host skills mounted
 sandbox *args:
     ./scripts/sandbox.sh {{ args }}

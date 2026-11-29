@@ -448,6 +448,10 @@ has the record, the prototype, the ten offline invariants, and both summaries.
 
 ### Measuring a real run
 
+Use [`just bench <fixture-dir>`](measurements/README.md) to compare fixed
+fixtures across arms and write per-run CSV plus a median/range summary. It
+uses the same `neo run --json` accounting documented below.
+
 A run's actual cost comes from the provider, not from an estimate:
 
 ```bash

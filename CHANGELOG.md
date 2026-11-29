@@ -6,6 +6,10 @@ All notable changes to Neo will be documented in this file.
 
 ### Added
 
+- `just bench <fixture-dir>` runs provider-backed measurement fixtures and
+  writes per-run CSV, median/range summaries, and raw output for failures
+  (#142). See `docs/measurements/README.md`.
+
 - `run()` in a script accepts `cwd` alongside `timeout`:
   `run(["git", "status"], {cwd: "/some/checkout", timeout: 30})` starts the program
   there instead of in the session directory. A relative `cwd` resolves against

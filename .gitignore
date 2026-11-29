@@ -8,3 +8,5 @@
 /.codex-worktrees/
 /.neo/events.jsonl
 /.neo/eval-results/
+# Failed benchmark stdout/stderr can contain sensitive content.
+/docs/measurements/*/results/raw-*/

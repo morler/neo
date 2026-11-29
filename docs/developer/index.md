@@ -16,12 +16,13 @@ Start here when changing Neo:
 - [Code quality tooling](code-quality.md) documents qlty, supercov, and their environment.
 - [Performance](../performance.md) records the binary, prompt, and token baselines
   and how to measure them.
-- [Measurements](../measurements/) holds reproducible experiment records with
-  their fixtures, harnesses, and raw results: #132 on
+- [Measurements](../measurements/README.md) explains the reusable `just bench`
+  runner and holds reproducible experiment records with fixtures and results: #132 on
   [evidence-only script results](../measurements/132-evidence-only-script-results/README.md)
   #133 on [Go source outlines](../measurements/133-go-source-outlines/README.md),
-  and #134 on
-  [summary-request tool-result budgets](../measurements/134-compaction-tool-result-budget/README.md).
+  #134 on
+  [summary-request tool-result budgets](../measurements/134-compaction-tool-result-budget/README.md),
+  and #142 on the [fixture runner replay](../measurements/142-fixture-benchmark/README.md).
 - [Token budget design](../design/token-budget.md) explains the four rules behind
   the fixed-floor budget, the frozen prefix, and the compaction trigger; it also
   records which switches were deliberately not added.
