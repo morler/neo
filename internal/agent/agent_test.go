@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -1938,92 +1936,5 @@ func TestEventArgsAreIsolated(t *testing.T) {
 				t.Fatalf("an event consumer mutated the transcript: %+v", block.Input)
 			}
 		}
-	}
-}
-
-// The read-coverage memory must not outlive the transcript it describes (#140).
-
-// compactFunc adapts a function to compact.Compactor in tests.
-type compactFunc func(context.Context, []llm.Message, int) (compact.Result, error)
-
-func (f compactFunc) Compact(ctx context.Context, msgs []llm.Message, promptTokens int) (compact.Result, error) {
-	return f(ctx, msgs, promptTokens)
-}
-
-// readCoverageAgent builds an agent whose whole file surface is the real file
-// tools, so the coverage state is the one production uses.
-func readCoverageAgent(t *testing.T, provider llm.Provider, comp compact.Compactor) (*Agent, tools.Tool, string) {
-	t.Helper()
-	files := tools.NewFileTools()
-	// #140's notice is off by default after its measurement; these tests cover
-	// the reset hooks that exist because the option can be turned on.
-	for _, t := range files {
-		if r, ok := t.(interface{ EnableRepeatNotice() }); ok {
-			r.EnableRepeatNotice()
-		}
-	}
-	path := filepath.Join(t.TempDir(), "covered.txt")
-	if err := os.WriteFile(path, []byte("body\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ag := New(Config{
-		Model:     "m",
-		Provider:  provider,
-		Compactor: comp,
-		Tools:     tools.NewRegistry(files...),
-	})
-	return ag, files[0], path
-}
-
-func runRead(t *testing.T, tool tools.Tool, path string) string {
-	t.Helper()
-	out, err := tool.Run(context.Background(), map[string]any{"path": path})
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return out
-}
-
-func TestAgent_ClearDropsReadCoverage(t *testing.T) {
-	ag, read, path := readCoverageAgent(t, &llmtest.FakeProvider{}, nil)
-	if out := runRead(t, read, path); !strings.Contains(out, "body") {
-		t.Fatalf("first read = %q", out)
-	}
-	if out := runRead(t, read, path); !strings.Contains(out, "has not changed") {
-		t.Fatalf("second read = %q, want a notice before clear", out)
-	}
-	ag.Clear()
-	if out := runRead(t, read, path); !strings.Contains(out, "body") {
-		t.Fatalf("read after clear = %q, want the body: the transcript that held it is gone", out)
-	}
-}
-
-// A compactor that rewrites the transcript must invalidate coverage; one that
-// leaves it alone must not, or every ordinary turn would throw the coverage away.
-func TestAgent_CompactionRewritingTheTranscriptDropsCoverage(t *testing.T) {
-	rewriting := compactFunc(func(_ context.Context, msgs []llm.Message, _ int) (compact.Result, error) {
-		return compact.Result{Messages: msgs, Rewrote: true}, nil
-	})
-	ag, read, path := readCoverageAgent(t, &llmtest.FakeProvider{Responses: []llm.Response{llmtest.Text("ok")}}, rewriting)
-	runRead(t, read, path)
-	if _, err := ag.Send(context.Background(), "go"); err != nil {
-		t.Fatal(err)
-	}
-	if out := runRead(t, read, path); !strings.Contains(out, "body") {
-		t.Fatalf("read = %q, want the body back after a compaction rewrote the transcript", out)
-	}
-}
-
-func TestAgent_CompactionThatChangesNothingKeepsCoverage(t *testing.T) {
-	quiet := compactFunc(func(_ context.Context, msgs []llm.Message, _ int) (compact.Result, error) {
-		return compact.Result{Messages: msgs}, nil
-	})
-	ag, read, path := readCoverageAgent(t, &llmtest.FakeProvider{Responses: []llm.Response{llmtest.Text("ok")}}, quiet)
-	runRead(t, read, path)
-	if _, err := ag.Send(context.Background(), "go"); err != nil {
-		t.Fatal(err)
-	}
-	if out := runRead(t, read, path); !strings.Contains(out, "has not changed") {
-		t.Fatalf("read = %q: a no-op compaction leaves the transcript's copy in place", out)
 	}
 }

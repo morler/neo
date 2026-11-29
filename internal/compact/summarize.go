@@ -151,7 +151,7 @@ func (s *Summarizer) Compact(ctx context.Context, messages []llm.Message, prompt
 	// the kept transcript's estimate instead would mix a whole-request figure
 	// with a messages-only one.
 	s.LastCompactedTokens = size
-	return Result{Messages: compacted, Usage: usage, Rewrote: true}, nil
+	return Result{Messages: compacted, Usage: usage}, nil
 }
 
 // summarize asks the provider for a summary of head. A head ending before a

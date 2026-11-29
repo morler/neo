@@ -1,7 +1,7 @@
 ---
 id: 140
 title: Return a one-line notice for a repeated unchanged whole-file read
-status: closed
+status: wontfix
 priority: medium
 labels:
     - tools
@@ -118,3 +118,16 @@ script 工具的返回值才是模型看到的东西；script 内部的 `read_fi
 第一轮可以把责任归于假声明和坏指令。两者都已修正，模型也证明理解了替换文案，成本不变。剩下的是机制本身：**用提示取代正文，会在后续动作里以确认成本付回去，而这个代价高于正文。**
 
 因此提示路径保持默认关闭；provenance 修正与写入作废覆盖作为独立正确性修复保留。
+
+## 处置：关闭为 wontfix，代码全部回退（2026-11-29）
+
+两轮测量都没有达到预注册判据（任务成功率不降 **且** 端到端用量下降）：用原文案是 requests 6.5→10、输入 37k→52k；修正措辞并使用模型已证明理解的新文案后，仍是 6→10、52k→91k。新增往返不是重复读同一文件，而是 `read_file` 与 `grep` 同时增加——模型被告知已持有文件后，会去找第二意见。
+
+**没有独立的 bug 修复可以留下。** 回退前核对过 `d4044e2`：`fileState.record()` 原本只写 `seen[key] = stamp`；`whole` 覆盖记录、`inTranscript` provenance、`Reset`、`Rewrote`、`WithScriptCall` 全部依附于这个未采纳的功能。`edit_file` 写入后重新盖戳是原有正确行为，不是缺陷。
+
+已回退：`internal/tools/{fs,tool,script,execution}.go`、`internal/agent/agent.go`、`internal/compact/{compact,summarize}.go`、相关测试、`cmd/neo/readfile_raw_test.go`、`docs/developer/tools.md`、`CHANGELOG.md`，删除 `docs/measurements/140-repeat-read-notice/`。
+
+保留的只有这份记录，以及一条可复用的结论：**在一个会用其他工具交叉验证的模型上，"你已经有这个文件了"这类提示会触发确认行为，省下的正文不足以支付它。** 若将来重试，应先测"完全不给建议、只回未变更与行数"的形态，并且仍然用同一套预登记判据。
+
+## Closed
+两端测量均未达到判据：修正措辞后 requests 6→10、输入 52k→91k；无独立 bug 修复可留，代码已全部回退

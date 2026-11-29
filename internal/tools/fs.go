@@ -26,34 +26,10 @@ const MaxReadBytes = MaxOutputBytes
 // the user saving in their editor, a git checkout, or a concurrent work-mode
 // subagent all change a file without the agent being able to observe it.
 //
-// whole records which files were delivered in full at that stamp. It exists so
-// a repeat whole-file read can be answered with a one-line notice instead of the
-// body, but that path is OFF by default: #140 measured it and the model paid the
-// saving back in extra round trips (docs/measurements/140-repeat-read-notice).
-// The record is still maintained because it is what makes an edit invalidate the
-// claim, and because a later attempt with a narrower notice needs the same state.
-//
-// A ranged read never records whole coverage: it saw a window, not the file, and
-// answering "unchanged" for it would hide content nobody read. The record follows
-// the transcript, not the process: Reset drops it when the transcript is cleared
-// or compacted, after which the body must be returned again.
-//
 // A nil *fileState tracks nothing, which keeps the zero-value tools usable.
 type fileState struct {
-	mu    sync.Mutex
-	seen  map[string]fileStamp
-	whole map[string]bool
-	// inTranscript marks the files whose body reached the conversation, which
-	// only a top-level read does: inside a script the tool result is the
-	// script's return value, so a read whose text the script dropped never
-	// entered the model's context. The notice may only claim what this records.
-	inTranscript map[string]bool
-	// NoticeRepeats turns the repeat-read notice on. Off by default, and the
-	// measurement behind that is two passes deep
-	// (docs/measurements/140-repeat-read-notice): the notice is understood and
-	// still costs more, because the model answers it with a fresh tool call.
-	// NEO_REPEAT_READ_NOTICE=1 keeps the arm runnable without patching the tool.
-	NoticeRepeats bool
+	mu   sync.Mutex
+	seen map[string]fileStamp
 }
 
 // fileStamp is enough to catch a real external write. Hashing would be exact
@@ -63,14 +39,7 @@ type fileStamp struct {
 	size    int64
 }
 
-func newFileState() *fileState {
-	return &fileState{
-		seen:          map[string]fileStamp{},
-		whole:         map[string]bool{},
-		inTranscript:  map[string]bool{},
-		NoticeRepeats: os.Getenv("NEO_REPEAT_READ_NOTICE") == "1",
-	}
-}
+func newFileState() *fileState { return &fileState{seen: map[string]fileStamp{}} }
 
 func stamp(path string) (fileStamp, bool) {
 	info, err := os.Stat(path)
@@ -87,10 +56,7 @@ func stateKey(path string) string {
 	return path
 }
 
-// record notes the file's current state as what the agent has seen, and drops
-// any whole-file claim: the delivery that made it is no longer what is on disk.
-// Writes call this after they land, so an edit cannot leave the old body looking
-// current; a ranged read calls it too, because a window is not the file.
+// record notes the file's current state as what the agent has seen.
 func (s *fileState) record(path string) {
 	if s == nil {
 		return
@@ -99,68 +65,8 @@ func (s *fileState) record(path string) {
 	if !ok {
 		return
 	}
-	key := stateKey(path)
 	s.mu.Lock()
-	s.seen[key] = current
-	delete(s.whole, key)
-	s.mu.Unlock()
-}
-
-// recordWhole notes a delivery that carried every line of the file. inTranscript
-// says whether that delivery reached the model: a top-level read does, and a
-// read inside a script does not unless the script returned the text.
-func (s *fileState) recordWhole(path string, inTranscript bool) {
-	if s == nil {
-		return
-	}
-	current, ok := stamp(path)
-	if !ok {
-		return
-	}
-	key := stateKey(path)
-	s.mu.Lock()
-	s.seen[key] = current
-	s.whole[key] = true
-	s.inTranscript[key] = inTranscript
-	s.mu.Unlock()
-}
-
-// reusedWhole reports whether this file was already delivered in full and has
-// not changed. The second return says whether that delivery is in the
-// transcript, which decides what a notice may claim: a body the model never
-// received cannot be pointed at.
-func (s *fileState) reusedWhole(path string) (repeat, inTranscript bool) {
-	if s == nil {
-		return false, false
-	}
-	current, ok := stamp(path)
-	if !ok {
-		return false, false
-	}
-	key := stateKey(path)
-	s.mu.Lock()
-	enabled := s.NoticeRepeats
-	whole := s.whole[key]
-	previous, tracked := s.seen[key]
-	inTranscript = s.inTranscript[key]
-	s.mu.Unlock()
-	if !enabled || !whole || !tracked || current != previous {
-		return false, false
-	}
-	return true, inTranscript
-}
-
-// Reset forgets every read, so the next read of any file returns its body
-// again. It runs when the transcript those bodies lived in is gone — /clear and
-// compaction — and when a tool switch rebuilds the surface around it.
-func (s *fileState) Reset() {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	s.seen = map[string]fileStamp{}
-	s.whole = map[string]bool{}
-	s.inTranscript = map[string]bool{}
+	s.seen[stateKey(path)] = current
 	s.mu.Unlock()
 }
 
@@ -187,21 +93,6 @@ func (s *fileState) changedSinceRead(path string) bool {
 
 type ReadFile struct {
 	State *fileState
-}
-
-// ReadStateReset makes the read memory follow the transcript: see fileState.Reset.
-func (r ReadFile) ReadStateReset() { r.State.Reset() }
-
-// EnableRepeatNotice turns the repeat-read notice on. It is off by default
-// because #140's measurement did not support it; the switch stays so the
-// experiment can be rerun without patching the tool.
-func (r ReadFile) EnableRepeatNotice() {
-	if r.State == nil {
-		return
-	}
-	r.State.mu.Lock()
-	r.State.NoticeRepeats = true
-	r.State.mu.Unlock()
 }
 
 func (ReadFile) Name() string { return "read_file" }
@@ -238,28 +129,17 @@ func (r ReadFile) Run(ctx context.Context, input map[string]any) (string, error)
 	if !raw {
 		reserve = firstPageMarker(MaxReadBytes, MaxReadBytes)
 	}
-	offset, limit := optInt(input, "offset"), optInt(input, "limit")
-	if offset <= 0 && limit <= 0 {
-		if repeat, inTranscript := r.State.reusedWhole(path); repeat {
-			return repeatedReadNotice(path, inTranscript, r.insideScript(ctx)), nil
-		}
-	}
-	out, nextOffset, nextLimit, err := readFileWindow(ctx, path, offset, limit, raw, reserve)
+	out, nextOffset, nextLimit, err := readFileWindow(ctx, path, optInt(input, "offset"), optInt(input, "limit"), raw, reserve)
 	if err != nil {
 		return "", err
 	}
+	// A partial read still counts: the stamp records that the agent looked at
+	// this file, not that it saw all of it.
+	r.State.record(path)
 	if nextOffset > 0 {
 		// The marker supplies its own leading newline, so a page that ends
 		// right after a line break does not need to keep it.
 		out = strings.TrimSuffix(out, "\n") + firstPageMarker(nextOffset, nextLimit)
-	}
-	// A partial read still counts: the stamp records that the agent looked at
-	// this file, not that it saw all of it. Only a delivery that started at the
-	// first line and needed no continuation covered the whole file.
-	if offset <= 0 && nextOffset == 0 {
-		r.State.recordWhole(path, !r.insideScript(ctx))
-	} else {
-		r.State.record(path)
 	}
 	return out, nil
 }
@@ -454,32 +334,6 @@ var errReadSelectionTooLarge = errors.New("read_file: selection exceeds the byte
 // marker is charged against the same byte cap as the page itself.
 func firstPageMarker(offset, limit int) string {
 	return fmt.Sprintf("\n[read_file: first page only; retry with offset=%d, limit=%d]", offset, limit)
-}
-
-// repeatedReadNotice answers a whole-file read whose content the transcript
-// already holds. It names the file and the way back: a ranged read still returns
-// the file, so the notice can never trap the model on a path it cannot re-open.
-// It is the continuation marker's sibling in size and shape, and for the same
-// reason — it stays in the transcript for the rest of the session.
-func repeatedReadNotice(path string, inTranscript, insideScript bool) string {
-	// The claim is the whole point, so each case says only what is true. A body
-	// the model already holds can be pointed at; one read inside a script that
-	// dropped the text cannot, because the tool result was the script's return
-	// value, not the file.
-	if inTranscript {
-		return fmt.Sprintf("[read_file: %s has not changed since the copy already in this conversation; use that copy, or pass offset: 1 to read it again]", path)
-	}
-	if insideScript {
-		return fmt.Sprintf("[read_file: %s has not changed since this session read it; the earlier text is not in the conversation, so return the part you need from this read]", path)
-	}
-	return fmt.Sprintf("[read_file: %s has not changed since this session read it; the earlier text is not in this conversation, so pass offset: 1 to read it again]", path)
-}
-
-// insideScript reports whether this read is running inside the script tool.
-// hostTool runs every script global with the parent call's context, so the
-// marker is present exactly for those calls.
-func (r ReadFile) insideScript(ctx context.Context) bool {
-	return FromScript(ctx)
 }
 
 // tooLargeAdvice turns a failed window into the next call the model can make:

@@ -260,15 +260,6 @@ func (a *Agent) SetPrompt(system string, blocks []llm.SystemBlock) {
 	a.backendMu.Unlock()
 }
 
-// ReadStateReset forgets what the file tools have delivered, so the next read
-// of a file returns its body again. Callers invoke it wherever the transcript
-// those bodies lived in goes away: Clear, and a compaction that rewrote the
-// oldest messages into a summary. Without it a repeat-read notice could refer
-// to content the model can no longer see.
-func (a *Agent) ReadStateReset() bool {
-	return a.tools().ReadStateReset()
-}
-
 // tools returns the active registry under the same lock SetTools takes.
 func (a *Agent) tools() *tools.Registry {
 	a.backendMu.RLock()
@@ -309,7 +300,6 @@ func (a *Agent) Clear() {
 	a.messages = nil
 	a.usage = llm.Usage{}
 	a.promptTokens = 0
-	a.ReadStateReset()
 }
 
 func (a *Agent) Usage() llm.Usage {
@@ -495,15 +485,6 @@ func (a *Agent) requestTurn(ctx context.Context, turn int) (*llm.Response, llm.P
 		return nil, provider, err
 	}
 	a.messages = compaction.Messages
-	// The summary replaces the oldest messages. Any read memory that pointed
-	// into them is stale now, so the next read of those files returns the body
-	// rather than a notice about a delivery the transcript no longer holds.
-	// Close only when the compactor rewrote the transcript: it reports a close
-	// for a run that changed nothing too, and resetting on that would throw away
-	// perfectly valid read coverage. NoCompaction never has anything to close.
-	if compaction.Rewrote {
-		a.ReadStateReset()
-	}
 	resp, err := provider.Complete(ctx, llm.Request{
 		Model:        model,
 		System:       system,

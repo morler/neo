@@ -40,37 +40,12 @@ func NewFileTools() []Tool {
 	return []Tool{ReadFile{State: state}, WriteFile{State: state}, EditFile{State: state}}
 }
 
-// ReadStateResetter is implemented by a tool that remembers what it delivered
-// in the transcript. The registry resets that memory when the transcript it
-// referred to is gone, so a notice can never point at content the model can no
-// longer see.
-type ReadStateResetter interface {
-	ReadStateReset()
-}
-
 func NewRegistry(ts ...Tool) *Registry {
 	r := &Registry{tools: map[string]Tool{}}
 	for _, t := range ts {
 		r.tools[t.Name()] = t
 	}
 	return r
-}
-
-// ReadStateReset forgets what the file tools have seen. The registry returns
-// whether any file tool carries that state, so a caller can tell "nothing to
-// reset" from "reset done".
-func (r *Registry) ReadStateReset() bool {
-	if r == nil {
-		return false
-	}
-	reset := false
-	for _, t := range r.tools {
-		if s, ok := t.(ReadStateResetter); ok {
-			s.ReadStateReset()
-			reset = true
-		}
-	}
-	return reset
 }
 
 func (r *Registry) Get(name string) (Tool, bool) {

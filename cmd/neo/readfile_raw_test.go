@@ -68,21 +68,14 @@ func TestReadFileRawOnEverySurface(t *testing.T) {
 			if scripted {
 				// Inside script, read_file is a global and its schema is not
 				// shown; the option still has to work, which is what the code-mode
-				// description names it for. A separate file keeps this a test of
-				// the surface: classic mode hands the script the same file tools
-				// the top level uses, so re-reading this one would get the
-				// repeat-read notice instead of the body.
-				scriptPath := filepath.Join(dir, "script-f.txt")
-				if err := os.WriteFile(scriptPath, []byte(body), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				// description names it for.
 				tool, _ := reg.Get("script")
 				s, ok := tool.(tools.Script)
 				if !ok {
 					t.Fatalf("%s: script tool has unexpected type %T", c.name, tool)
 				}
 				out, err := s.Run(context.Background(), map[string]any{
-					"source": "tools.read_file({path: " + quoted(scriptPath) + ", raw: true})",
+					"source": "tools.read_file({path: " + quoted(path) + ", raw: true})",
 				})
 				if err != nil {
 					t.Fatalf("%s: script raw read: %v", c.name, err)
