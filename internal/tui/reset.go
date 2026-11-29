@@ -50,6 +50,7 @@ func (m *model) resetConversation() *goal.State {
 	m.busySince = time.Time{}
 	m.inflight = nil
 	m.workflow = nil
+	m.publishWorkflow()
 	m.turn = turnStats{}
 	m.pendingSteering = nil
 	m.queued = nil

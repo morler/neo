@@ -20,7 +20,7 @@ type by hand.
 | Thing | What it does | Why it is separate |
 | --- | --- | --- |
 | Goal | Durable control state: should Neo continue? | It outlives a turn and survives resume. |
-| Workflow | The visible checklist for the current work. | A finished checklist does not finish a goal. |
+| Workflow | The visible checklist for the current work. It also persists across resume. | A finished checklist does not finish a goal. |
 | Skill | Reusable instructions invoked with `/name` or `$name`. | A skill changes how one turn is done; it never decides whether to continue. |
 
 ## Setting A Goal

@@ -11,6 +11,8 @@ import (
 	"os/signal"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -1132,7 +1134,16 @@ func runOneChatSession(ctx context.Context, store *session.Store, sess *session.
 		return nil, false
 	}
 	rt := setup.runtime
+	var checklist atomic.Pointer[workflow.State]
+	checklist.Store(setup.sess.Workflow)
+	// A goal control can save on the UI loop while a turn finishes and
+	// saves in the background. Serialize the shared session and read the
+	// latest detached checklist inside the same lock.
+	var saveMu sync.Mutex
 	saveSession := func() error {
+		saveMu.Lock()
+		defer saveMu.Unlock()
+		setup.sess.Workflow = checklist.Load()
 		return saveChatSession(ctx, store, setup.sess, rt.ag, rt.goal, setup.cwd, setup.profile.Name)
 	}
 	var next *session.Session
@@ -1165,6 +1176,7 @@ func runOneChatSession(ctx context.Context, store *session.Store, sess *session.
 		tui.WithScriptSwitcher(rt.switchCodeMode, setup.cfg.ScriptEnabled),
 		tui.WithEffortSwitcher(rt.switchEffort, func() string { return rt.ag.Effort() }),
 		tui.WithWorkflowEvents(setup.events.workflow),
+		tui.WithWorkflowState(checklist.Load(), checklist.Store),
 		tui.WithSubagentEvents(setup.events.subagent),
 		tui.WithVerbose(setup.cfg.VerboseEnabled()),
 		tui.WithIO(streams.in, streams.out),

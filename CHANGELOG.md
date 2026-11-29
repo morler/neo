@@ -6,6 +6,9 @@ All notable changes to Neo will be documented in this file.
 
 ### Added
 
+- Resuming or switching sessions restores the last workflow checklist with its
+  item statuses and details. `/clear` drops it alongside the goal (#143).
+
 - `just bench <fixture-dir>` runs provider-backed measurement fixtures and
   writes per-run CSV, median/range summaries, and raw output for failures
   (#142). See `docs/measurements/README.md`.

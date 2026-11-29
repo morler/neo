@@ -1,7 +1,7 @@
 ---
 id: 143
 title: Persist the workflow checklist in the session so resume restores it
-status: open
+status: closed
 priority: high
 labels:
     - feature
@@ -14,6 +14,7 @@ relations:
         - 145
 created: "2026-11-29"
 updated: "2026-11-29"
+closed: "2026-11-29"
 ---
 
 ## 背景
@@ -38,3 +39,9 @@ session JSON 增加可选 `workflow *workflow.State`；chat 组合根在每次�
 ## 不做
 
 不做跨会话共享的 workflow 模板；不做独立的 workflow 文件；不改 `workflow` 工具的 schema。
+
+## 验证记录
+
+- CLI 端到端测试通过本地模拟供应商驱动真实 TUI，验证回合结束保存、退出后 `resume` 及 `/clear` 从磁盘移除两个字段；该用例连续运行 20 次通过。
+- TUI 恢复测试逐项比对标题、顺序、状态和详情，覆盖旧会话、仅目标、仅清单和两者皆有四种情况。
+- `go test ./...`、`go test -race ./...`、`go vet ./...` 通过；两项 prompt 预算仍为 8,259 和 9,971 字节，工具 schema 未改。

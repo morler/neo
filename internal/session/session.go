@@ -17,6 +17,7 @@ import (
 	"github.com/owainlewis/neo/internal/atomicfile"
 	"github.com/owainlewis/neo/internal/goal"
 	"github.com/owainlewis/neo/internal/llm"
+	"github.com/owainlewis/neo/internal/workflow"
 )
 
 const indexFile = "index.json"
@@ -52,6 +53,8 @@ type Session struct {
 	// unchanged and never appear to carry one. The goal belongs to the session:
 	// resuming restores it, and a new session starts without one.
 	Goal *goal.State `json:"goal,omitempty"`
+	// Workflow is the last checklist shown in this conversation, if any.
+	Workflow *workflow.State `json:"workflow,omitempty"`
 }
 
 type SearchResult struct {
@@ -154,8 +157,8 @@ func (s *Store) Load(_ context.Context, id string) (*Session, error) {
 	return &sess, nil
 }
 
-// Save writes the session file and its index entry. Goal state is saved with
-// the transcript in one atomic write, so the two never disagree on disk. The
+// Save writes the session file and its index entry. Goal and workflow state
+// are saved in the same atomic write as the transcript. The
 // caller decides when: creating a goal saves immediately and before the first
 // turn, and again after every turn and every user-visible goal transition
 // (cmd/neo's saveChatSession). This package never saves on a timer.

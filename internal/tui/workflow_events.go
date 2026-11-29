@@ -1,12 +1,47 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/owainlewis/neo/internal/logx"
 	"github.com/owainlewis/neo/internal/subagent"
 	"github.com/owainlewis/neo/internal/workflow"
 )
+
+// forwardWorkflowEvents forwards mutations before the agent event that
+// follows a tool call. In the TUI, sending that next event waits until the
+// loop receives it, so earlier checklist updates finish before Send can
+// return and save the session. A separate channel pump could lag behind.
+func forwardWorkflowEvents(events <-chan workflow.Event, send func(workflow.Event)) {
+	for {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return
+			}
+			send(ev)
+		default:
+			return
+		}
+	}
+}
+
+func (m *model) showWorkflow(state workflow.State) {
+	m.workflow = &workflowBlock{title: state.Title, items: slices.Clone(state.Items)}
+	m.appendBlock(m.workflow)
+}
+
+func (m *model) publishWorkflow() {
+	if m.workflowChanged == nil {
+		return
+	}
+	var state *workflow.State
+	if m.workflow != nil {
+		state = &workflow.State{Title: m.workflow.title, Items: slices.Clone(m.workflow.items)}
+	}
+	m.workflowChanged(state)
+}
 
 // handleWorkflowEvent applies one workflow tool call to the live checklist.
 // The checklist is an ordinary transcript block, appended when created and
@@ -18,14 +53,14 @@ func (m *model) handleWorkflowEvent(ev workflow.Event) {
 	}
 	if ev.Action == "clear" {
 		m.workflow = nil
+		m.publishWorkflow()
 		m.refreshViewport()
 		return
 	}
 	m.turn.workflow = true
 	if ev.Action == "create" {
-		wb := &workflowBlock{title: ev.State.Title, items: ev.State.Items}
-		m.workflow = wb
-		m.appendBlock(wb)
+		m.showWorkflow(ev.State)
+		m.publishWorkflow()
 		return
 	}
 	if m.workflow == nil {
@@ -58,6 +93,7 @@ func (m *model) handleWorkflowEvent(ev workflow.Event) {
 		if ev.Detail != "" {
 			m.workflow.items[i].Detail = ev.Detail
 		}
+		m.publishWorkflow()
 		m.refreshViewport()
 		return
 	}
@@ -72,6 +108,7 @@ func (m *model) noteWorkflowActivity(detail string) {
 	for i := range m.workflow.items {
 		if m.workflow.items[i].ID == m.workflow.active {
 			m.workflow.items[i].Detail = detail
+			m.publishWorkflow()
 			m.refreshViewport()
 			return
 		}

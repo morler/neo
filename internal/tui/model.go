@@ -51,11 +51,13 @@ type Options struct {
 	// setting in place and is shown to the user.
 	EffortSwitcher func(string) error
 	// Effort reports the effort currently in effect, for bare `/effort`.
-	Effort         func() string
-	SessionID      string
-	SessionLister  func(context.Context) ([]SessionChoice, error)
-	SessionOpener  func(string) error
-	WorkflowEvents <-chan workflow.Event
+	Effort          func() string
+	SessionID       string
+	SessionLister   func(context.Context) ([]SessionChoice, error)
+	SessionOpener   func(string) error
+	WorkflowEvents  <-chan workflow.Event
+	Workflow        *workflow.State
+	WorkflowChanged func(*workflow.State)
 	// SubagentEvents carries the supervisor's stream for chat-spawned
 	// children. The TUI attaches it to the live workflow item instead of
 	// rendering a row per event: a delegated child is one step of the plan,
@@ -157,6 +159,15 @@ func WithModelChoicesLoader(loader func(context.Context) ([]ModelChoice, error))
 	return func(opts *Options) { opts.ModelChoicesLoader = loader }
 }
 
+// WithWorkflowState restores the saved checklist and publishes detached
+// snapshots when the visible state changes. The callback runs on the UI loop.
+func WithWorkflowState(saved *workflow.State, changed func(*workflow.State)) Option {
+	return func(opts *Options) {
+		opts.Workflow = saved
+		opts.WorkflowChanged = changed
+	}
+}
+
 func WithWorkflowEvents(ch <-chan workflow.Event) Option {
 	return func(opts *Options) { opts.WorkflowEvents = ch }
 }
@@ -203,14 +214,10 @@ func Run(ctx context.Context, ag *agent.Agent, modelTag, version, cwd string, sk
 	p := tea.NewProgram(m, programOptions(opts)...)
 	// Pipe agent events directly into the Bubble Tea program. This avoids a
 	// hand-rolled channel pump and the back-pressure that came with it.
-	ag.SetEventHandler(func(e agent.Event) { p.Send(agentEventMsg{ev: e}) })
-	if opts.WorkflowEvents != nil {
-		go func() {
-			for ev := range opts.WorkflowEvents {
-				p.Send(workflowEventMsg{ev: ev})
-			}
-		}()
-	}
+	ag.SetEventHandler(func(e agent.Event) {
+		forwardWorkflowEvents(opts.WorkflowEvents, func(ev workflow.Event) { p.Send(workflowEventMsg{ev: ev}) })
+		p.Send(agentEventMsg{ev: e})
+	})
 	if opts.SubagentEvents != nil {
 		go func() {
 			for ev := range opts.SubagentEvents {
@@ -364,9 +371,10 @@ type model struct {
 	// workflow is the checklist block for the current turn, if the workflow
 	// tool created one. It lives in the transcript like any other block and
 	// is updated in place until the next turn starts.
-	workflow *workflowBlock
-	turn     turnStats
-	approval *approvalState
+	workflow        *workflowBlock
+	workflowChanged func(*workflow.State)
+	turn            turnStats
+	approval        *approvalState
 	// selection is the mouse drag over the transcript, nil when nothing is
 	// selected. The transcript itself is not stored here: its rows are read
 	// from the viewport so a copied cell is the cell the user saw.
@@ -444,6 +452,7 @@ func newModel(ctx context.Context, ag *agent.Agent, modelTag, version, workingDi
 		files:              newFilePicker(absCWD),
 		skills:             sk,
 		afterSend:          opts.AfterSend,
+		workflowChanged:    opts.WorkflowChanged,
 		goal:               opts.GoalManager,
 		goalPersist:        opts.GoalPersist,
 		modelChoices:       normalizeModelChoices(modelTag, opts.ModelChoices),
@@ -464,6 +473,10 @@ func newModel(ctx context.Context, ag *agent.Agent, modelTag, version, workingDi
 	// Welcome banner shown once at the top of scrollback.
 	m.blocks = append(m.blocks, splashBlock{version: version})
 	m.appendTranscript(ag.Transcript())
+	if opts.Workflow != nil && len(opts.Workflow.Items) > 0 {
+		// Restore the saved statuses without reattaching any running tool.
+		m.showWorkflow(*opts.Workflow)
+	}
 	return m
 }
 

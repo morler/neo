@@ -7,7 +7,7 @@ Neo stores resumable conversations under `~/.neo/sessions/` by default.
 | File | Purpose |
 | --- | --- |
 | `index.json` | Metadata index used by `neo sessions`. |
-| `<session-id>.json` | Full session metadata, transcript, usage, and the optional goal. |
+| `<session-id>.json` | Full session metadata, transcript, usage, and the optional goal and workflow checklist. |
 
 Session files are written atomically with a sibling temp file and rename.
 
@@ -57,6 +57,7 @@ backend.
 | `openai_auth` | OpenAI transport used by the session: `api_key` or `subscription`. Neo restores a saved OpenAI model only when this matches current configuration. Legacy `openai` metadata is treated as API-key auth, while legacy `openai-codex` metadata is treated as subscription auth. |
 | `created_at` | UTC creation timestamp. |
 | `updated_at` | UTC update timestamp. |
+| `workflow` (top level) | Optional saved checklist; not part of the metadata index. |
 
 ## Usage
 
@@ -77,8 +78,9 @@ Provider failures that return no response have no reported usage to add.
 Older session files without `usage` load as zero usage. Resumed
 sessions continue accumulating from the saved totals. Clearing a transcript also
 clears the saved usage and conversation-scoped TUI activity for that session,
-and drops the active goal: a goal without its evidence would keep Neo working on
-an empty conversation. The cleared goal is reported in the transcript, and
+including the workflow checklist, and drops the active goal. A goal without its
+evidence would keep Neo working on an empty conversation. The cleared goal is
+reported in the transcript, and
 `/goal pause` is the command for keeping a goal without continuing it.
 The selected backend, working directory, skills, and presentation
 settings remain active for the new conversation.
@@ -111,6 +113,19 @@ goal. An empty `{}` goal object is treated as absent; a record with an ID but
 invalid fields is kept for the goal manager to validate and report on resume
 rather than silently discarded. Goal text never affects the session title or
 local search excerpts.
+
+## Workflow Checklist
+
+The most recent checklist is saved in the same atomic write as the transcript
+and is restored at the end of the transcript when resuming or switching
+sessions. Its title, item order, statuses, and detail text are preserved.
+Starting another turn still detaches the previous checklist from live tool
+activity; it remains the last saved checklist until replaced or cleared.
+
+The top-level `workflow` object is optional and independent of `goal`. Older
+sessions without it show no checklist. `/clear` removes both objects from the
+next session save. The restored checklist is presentation state and does not
+change the prompt sent to the model.
 
 ## Visible Prompt Text
 

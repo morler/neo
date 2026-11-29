@@ -28,7 +28,7 @@ Neo is a small Go coding agent. The core agent loop is policy-free: it owns mess
 | `internal/skills/` | Built-in and discovered skills, catalog rendering, $name or /name expansion, and turn labels. |
 | `internal/tools/` | Built-in tools exposed to the model. |
 | `internal/tui/` | Bubble Tea terminal UI and transcript rendering. |
-| `internal/workflow/` | In-memory checklist state and the chat `workflow` tool. |
+| `internal/workflow/` | Checklist state shared by the TUI and session store, and the chat `workflow` tool. |
 | `internal/workspace/` | Workspace helpers shared by project-context features. |
 
 ## Chat Startup Flow
@@ -39,7 +39,7 @@ Neo is a small Go coding agent. The core agent loop is policy-free: it owns mess
 4. It builds the chat's `internal/goal.Manager` from the session's saved goal, restoring the status, attempt count, and blocked audit. A goal the manager rejects is reported as a warning and the session starts without one. Then it constructs the workflow, goal, and subagent capabilities and builds the complete tool registry.
 5. Skills (built-in plus discovered) and AGENTS.md are loaded, then `chatSystem` builds both flattened and segmented system prompts.
 6. `agent.New` receives the provider, tools, optional interactive approval matcher, system prompt, and restored messages and usage.
-7. `tui.Run` owns user interaction. It receives the goal manager and the same save callback the transcript uses, so a goal transition made in the UI reaches disk before the first turn of that goal is sent, and again after every turn. The first frame does not wait for provider or terminal metadata: the OpenRouter catalogue loads when `/model` opens, and the terminal background is requested asynchronously.
+7. `tui.Run` owns user interaction. It receives the saved checklist, the goal manager, and the same save callback the transcript uses, so a goal transition made in the UI reaches disk before the first turn of that goal is sent, and again after every turn. The first frame does not wait for provider or terminal metadata: the OpenRouter catalogue loads when `/model` opens, and the terminal background is requested asynchronously.
 8. `/provider` calls back into `cmd/neo`: the CLI builds and validates the chosen provider, calls `agent.SetBackend` and, when it follows the coordinator, the subagent runner's `SetBackend`, then `Config.WriteBackend` rewrites `provider:` and `model:` in the loaded config file. The TUI only receives the resulting provider, model, and model catalogue, so provider knowledge stays at the CLI boundary.
 
 ## Execution Boundary

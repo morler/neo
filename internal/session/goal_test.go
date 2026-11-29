@@ -150,6 +150,9 @@ func TestStoreLoadOlderSessionWithoutGoal(t *testing.T) {
 	if loaded.Goal != nil {
 		t.Fatalf("goal = %+v, want nil for a session saved before goals existed", loaded.Goal)
 	}
+	if loaded.Workflow != nil {
+		t.Fatalf("workflow = %+v, want nil for an older session", loaded.Workflow)
+	}
 	if loaded.Usage.InputTokens != 5 || loaded.Messages[0].Content[0].Text != "hello" {
 		t.Fatalf("old session content changed: %+v", loaded)
 	}

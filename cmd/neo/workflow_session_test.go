@@ -1,0 +1,140 @@
+package main
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/owainlewis/neo/internal/goal"
+	"github.com/owainlewis/neo/internal/session"
+	"github.com/owainlewis/neo/internal/workflow"
+)
+
+func TestChatSavesWorkflowAndResumeClearDropsIt(t *testing.T) {
+	backend := &customBackend{respond: func(n int) (int, string) {
+		switch n {
+		case 0:
+			return toolCallResponse("create", "workflow", `{"action":"create","title":"Release plan","items":[{"id":"a","text":"Inspect"},{"id":"b","text":"Verify"}]}`)
+		case 1:
+			return toolCallResponse("finish", "workflow", `{"action":"complete","id":"a","detail":"Sources checked"}`)
+		default:
+			return textResponse("Checked the sources.")
+		}
+	}}
+	server := backend.start(t)
+	dir, _ := customProviderWorkspace(t, server.URL+"/v1/chat/completions", "")
+	store, err := session.DefaultStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	sess, err := store.Create(ctx, session.Metadata{CWD: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := sess.Metadata.ID
+	want := &workflow.State{Title: "Release plan", Items: []workflow.Item{
+		{ID: "a", Text: "Inspect", Status: workflow.Done, Detail: "Sources checked"},
+		{ID: "b", Text: "Verify", Status: workflow.Pending},
+	}}
+
+	runWorkflowChat(t, store, id, "check the source", func(ctx context.Context, streams stdio) bool {
+		_, ok := runOneChatSession(ctx, store, sess, "", streams)
+		return ok
+	}, func(saved *session.Session) bool {
+		// Wait for the final assistant message, not merely the progress update.
+		for _, msg := range saved.Messages {
+			for _, block := range msg.Content {
+				if block.Text == "Checked the sources." {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	sess, err = store.Load(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(sess.Workflow, want) || sess.Goal != nil {
+		t.Fatalf("workflow = %#v, goal = %#v; want %#v, nil", sess.Workflow, sess.Goal, want)
+	}
+
+	mgr, err := goal.NewManager(nil, goal.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Start("follow the plan"); err != nil {
+		t.Fatal(err)
+	}
+	sess.Goal = mgr.Snapshot()
+	if err := store.Save(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	runWorkflowChat(t, store, id, "/clear", func(ctx context.Context, streams stdio) bool {
+		return resumeSession(ctx, id, "", streams) == 0
+	}, func(saved *session.Session) bool { return len(saved.Messages) == 0 })
+	data, err := os.ReadFile(filepath.Join(store.Dir(), id+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"workflow"`) || strings.Contains(string(data), `"goal"`) {
+		t.Fatalf("/clear did not remove the saved workflow and goal: %s", data)
+	}
+	if n := backend.chatRequestCount(); n != 3 {
+		t.Fatalf("resume/clear made a model request: got %d requests, want 3", n)
+	}
+}
+
+// Drive the real Bubble Tea event loop with a pipe, waiting for the atomic
+// session write before quitting. The fake provider never leaves localhost.
+func runWorkflowChat(t *testing.T, store *session.Store, id, input string, chat func(context.Context, stdio) bool, saved func(*session.Session) bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	r, w := io.Pipe()
+	defer r.Close()
+	defer w.Close()
+	var stderr strings.Builder
+	done := make(chan bool, 1)
+	go func() {
+		done <- chat(ctx, stdio{in: r, out: io.Discard, err: &stderr})
+	}()
+	go func() {
+		_, _ = io.WriteString(w, input+"\r")
+	}()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case ok := <-done:
+			t.Fatalf("TUI exited before saving (ok=%t): %s", ok, stderr.String())
+		case <-ctx.Done():
+			go func() { _, _ = io.WriteString(w, "\x03") }()
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+			}
+			t.Fatalf("TUI did not save after %q", input)
+		case <-ticker.C:
+			loaded, err := store.Load(ctx, id)
+			if err == nil && saved(loaded) {
+				go func() { _, _ = io.WriteString(w, "\x03") }()
+				select {
+				case ok := <-done:
+					if !ok {
+						t.Fatalf("TUI failed to quit: %s", stderr.String())
+					}
+				case <-ctx.Done():
+					t.Fatal("TUI did not quit")
+				}
+				return
+			}
+		}
+	}
+}
