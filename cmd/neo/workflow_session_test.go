@@ -15,15 +15,19 @@ import (
 	"github.com/owainlewis/neo/internal/workflow"
 )
 
-func TestChatSavesWorkflowAndResumeClearDropsIt(t *testing.T) {
+func TestChatSavesWorkflowAndResumeContinuesIt(t *testing.T) {
 	backend := &customBackend{respond: func(n int) (int, string) {
 		switch n {
 		case 0:
 			return toolCallResponse("create", "workflow", `{"action":"create","title":"Release plan","items":[{"id":"a","text":"Inspect"},{"id":"b","text":"Verify"}]}`)
 		case 1:
 			return toolCallResponse("finish", "workflow", `{"action":"complete","id":"a","detail":"Sources checked"}`)
-		default:
+		case 2:
+			return toolCallResponse("start", "workflow", `{"action":"start","id":"b","detail":"Verify the saved result"}`)
+		case 3:
 			return textResponse("Checked the sources.")
+		default:
+			return textResponse("Resumed the saved work.")
 		}
 	}}
 	server := backend.start(t)
@@ -40,7 +44,7 @@ func TestChatSavesWorkflowAndResumeClearDropsIt(t *testing.T) {
 	id := sess.Metadata.ID
 	want := &workflow.State{Title: "Release plan", Items: []workflow.Item{
 		{ID: "a", Text: "Inspect", Status: workflow.Done, Detail: "Sources checked"},
-		{ID: "b", Text: "Verify", Status: workflow.Pending},
+		{ID: "b", Text: "Verify", Status: workflow.Running, Detail: "Verify the saved result"},
 	}}
 
 	runWorkflowChat(t, store, id, "check the source", func(ctx context.Context, streams stdio) bool {
@@ -65,17 +69,35 @@ func TestChatSavesWorkflowAndResumeClearDropsIt(t *testing.T) {
 		t.Fatalf("workflow = %#v, goal = %#v; want %#v, nil", sess.Workflow, sess.Goal, want)
 	}
 
-	mgr, err := goal.NewManager(nil, goal.Limits{})
+	mgr, err := goal.NewManager(nil, goal.Limits{MaxAttempts: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mgr.Start("follow the plan"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := mgr.Pause("close the first TUI"); err != nil {
+		t.Fatal(err)
+	}
 	sess.Goal = mgr.Snapshot()
 	if err := store.Save(ctx, sess); err != nil {
 		t.Fatal(err)
 	}
+	runWorkflowChat(t, store, id, "/goal resume", func(ctx context.Context, streams stdio) bool {
+		return resumeSession(ctx, id, "", streams) == 0
+	}, func(saved *session.Session) bool { return saved.Goal != nil && saved.Goal.Status == goal.BudgetLimited })
+	calls := backend.recorded(t)
+	if len(calls) != 5 {
+		t.Fatalf("got %d model requests, want four original and one resumed", len(calls))
+	}
+	msg := calls[4].Messages[len(calls[4].Messages)-1]
+	prompt, _ := msg.Content.(string)
+	if msg.Role != "user" || !strings.HasPrefix(prompt, "↳ goal continuation 1/") ||
+		!strings.Contains(prompt, "[running] \"Verify\": \"Verify the saved result\"") ||
+		strings.Contains(prompt, "Sources checked") {
+		t.Fatalf("first continuation after neo resume did not carry only the unfinished item: %#v", msg)
+	}
+
 	runWorkflowChat(t, store, id, "/clear", func(ctx context.Context, streams stdio) bool {
 		return resumeSession(ctx, id, "", streams) == 0
 	}, func(saved *session.Session) bool { return len(saved.Messages) == 0 })
@@ -86,8 +108,8 @@ func TestChatSavesWorkflowAndResumeClearDropsIt(t *testing.T) {
 	if strings.Contains(string(data), `"workflow"`) || strings.Contains(string(data), `"goal"`) {
 		t.Fatalf("/clear did not remove the saved workflow and goal: %s", data)
 	}
-	if n := backend.chatRequestCount(); n != 3 {
-		t.Fatalf("resume/clear made a model request: got %d requests, want 3", n)
+	if n := backend.chatRequestCount(); n != 5 {
+		t.Fatalf("resume/clear made a model request: got %d requests, want 5", n)
 	}
 }
 

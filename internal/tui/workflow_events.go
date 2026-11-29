@@ -33,14 +33,13 @@ func (m *model) showWorkflow(state workflow.State) {
 }
 
 func (m *model) publishWorkflow() {
-	if m.workflowChanged == nil {
-		return
-	}
-	var state *workflow.State
+	m.savedWorkflow = nil
 	if m.workflow != nil {
-		state = &workflow.State{Title: m.workflow.title, Items: slices.Clone(m.workflow.items)}
+		m.savedWorkflow = &workflow.State{Title: m.workflow.title, Items: slices.Clone(m.workflow.items)}
 	}
-	m.workflowChanged(state)
+	if m.workflowChanged != nil {
+		m.workflowChanged(m.savedWorkflow)
+	}
 }
 
 // handleWorkflowEvent applies one workflow tool call to the live checklist.

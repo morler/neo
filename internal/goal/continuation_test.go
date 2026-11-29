@@ -20,7 +20,7 @@ func TestContinuationPromptCarriesTheObjectiveAndStoppingRules(t *testing.T) {
 	}
 	state := *mgr.Snapshot()
 
-	prompt := ContinuationPrompt(state, mgr.Limits())
+	prompt := ContinuationPrompt(state, mgr.Limits(), nil)
 
 	for _, want := range []string{
 		continuationHeader,
@@ -50,7 +50,7 @@ func TestContinuationPromptUsesTheConfiguredThresholdAndBudget(t *testing.T) {
 		Contract:  defaultContract("ship it", Limits{MaxAttempts: 3, BlockedThreshold: 4}),
 		Attempts:  Attempts{Used: 2, Max: 3},
 	}
-	prompt := ContinuationPrompt(state, Limits{MaxAttempts: 3, BlockedThreshold: 4})
+	prompt := ContinuationPrompt(state, Limits{MaxAttempts: 3, BlockedThreshold: 4}, nil)
 	if !strings.Contains(prompt, "recurred 4 times") {
 		t.Fatalf("prompt does not use the configured blocked threshold:\n%s", prompt)
 	}
@@ -61,7 +61,7 @@ func TestContinuationPromptUsesTheConfiguredThresholdAndBudget(t *testing.T) {
 
 func TestContinuationPromptNormalizesZeroLimits(t *testing.T) {
 	state := State{Objective: "ship it", Contract: defaultContract("ship it", Limits{})}
-	prompt := ContinuationPrompt(state, Limits{})
+	prompt := ContinuationPrompt(state, Limits{}, nil)
 	if !strings.Contains(prompt, fmt.Sprintf("recurred %d times", DefaultBlockedThreshold)) {
 		t.Fatalf("prompt does not fall back to the default threshold:\n%s", prompt)
 	}
@@ -103,7 +103,7 @@ func TestContinuationDisplayWithoutABudget(t *testing.T) {
 func TestIsContinuationRecognizesTheMarker(t *testing.T) {
 	state := State{Objective: "ship it", Attempts: Attempts{Max: 5}}
 	display := ContinuationDisplay(state)
-	prompt := ContinuationPrompt(state, Limits{MaxAttempts: 5})
+	prompt := ContinuationPrompt(state, Limits{MaxAttempts: 5}, nil)
 	if !IsContinuation(display, prompt) {
 		t.Fatal("IsContinuation did not recognize a continuation turn")
 	}
@@ -118,7 +118,7 @@ func TestIsContinuationRecognizesTheMarker(t *testing.T) {
 func TestContinuationPromptKeepsTheObjectiveVerbatim(t *testing.T) {
 	objective := "refactor internal/session\n  keep the public API identical"
 	state := State{Objective: objective, Attempts: Attempts{Max: 5}}
-	prompt := ContinuationPrompt(state, Limits{MaxAttempts: 5})
+	prompt := ContinuationPrompt(state, Limits{MaxAttempts: 5}, nil)
 	if !strings.Contains(prompt, objective) {
 		t.Fatalf("prompt rewrote the objective:\n%s", prompt)
 	}

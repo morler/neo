@@ -12,6 +12,7 @@ import (
 	"github.com/owainlewis/neo/internal/goal"
 	"github.com/owainlewis/neo/internal/llm"
 	"github.com/owainlewis/neo/internal/llm/llmtest"
+	"github.com/owainlewis/neo/internal/workflow"
 )
 
 // errTestTurn stands in for a failed agent or save result.
@@ -62,6 +63,38 @@ func TestGoalSchedulerContinuesAnActiveGoal(t *testing.T) {
 	for _, want := range []string{"<goal>", "make the failing test pass", "complete", "blocked"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("continuation prompt is missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestGoalSchedulerCarriesDetachedWorkflowUntilCleared(t *testing.T) {
+	prov := &llmtest.FakeProvider{Responses: []llm.Response{llmtest.Text("first"), llmtest.Text("second"), llmtest.Text("third")}}
+	m, mgr, _ := goalTestModel(t, prov)
+	m.ag = agent.New(agent.Config{Model: "test", Provider: prov})
+	if _, err := mgr.Start("finish the migration"); err != nil {
+		t.Fatal(err)
+	}
+	m.handleWorkflowEvent(workflow.Event{Action: "create", State: workflow.State{Items: []workflow.Item{
+		{ID: "verify", Text: "Verify the migration", Status: workflow.Pending},
+	}}})
+
+	for i := 0; i < 3; i++ {
+		cmd := m.maybeContinueGoal()
+		if cmd == nil || m.workflow != nil {
+			t.Fatal("continuation not scheduled or old workflow still live")
+		}
+		// Keep these turns under test control instead of scheduling the next
+		// continuation inside Update.
+		m.input.SetValue("hold")
+		runCmd(t, m, cmd)
+		m.input.Reset()
+		messages := prov.Calls[i].Messages
+		text := messages[len(messages)-1].Content[0].Text
+		if got := strings.Contains(text, `[pending] "Verify the migration"`); got != (i < 2) {
+			t.Fatalf("turn %d: unexpected workflow context in %q", i+1, text)
+		}
+		if i == 1 {
+			m.handleWorkflowEvent(workflow.Event{Generation: m.conversationGeneration, Action: "clear"})
 		}
 	}
 }

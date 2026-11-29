@@ -124,8 +124,8 @@ activity; it remains the last saved checklist until replaced or cleared.
 
 The top-level `workflow` object is optional and independent of `goal`. Older
 sessions without it show no checklist. `/clear` removes both objects from the
-next session save. The restored checklist is presentation state and does not
-change the prompt sent to the model.
+next session save. The restored checklist does not change the system prompt;
+unfinished items are only included on [goal continuation turns](goals.md#workflow-context).
 
 ## Visible Prompt Text
 

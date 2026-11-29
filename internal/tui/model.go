@@ -372,6 +372,7 @@ type model struct {
 	// tool created one. It lives in the transcript like any other block and
 	// is updated in place until the next turn starts.
 	workflow        *workflowBlock
+	savedWorkflow   *workflow.State // latest snapshot, even when detached from live activity
 	workflowChanged func(*workflow.State)
 	turn            turnStats
 	approval        *approvalState
@@ -476,6 +477,7 @@ func newModel(ctx context.Context, ag *agent.Agent, modelTag, version, workingDi
 	if opts.Workflow != nil && len(opts.Workflow.Items) > 0 {
 		// Restore the saved statuses without reattaching any running tool.
 		m.showWorkflow(*opts.Workflow)
+		m.publishWorkflow()
 	}
 	return m
 }

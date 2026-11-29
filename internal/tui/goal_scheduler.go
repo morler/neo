@@ -42,7 +42,7 @@ func (m *model) maybeContinueGoal() tea.Cmd {
 
 	// The visible text carries the marker, so the transcript identifies each
 	// automatic turn without a second notice line repeating it.
-	prompt := goal.ContinuationPrompt(res.State, m.goal.Limits())
+	prompt := goal.ContinuationPrompt(res.State, m.goal.Limits(), m.savedWorkflow)
 	display := goal.ContinuationDisplay(res.State)
 	return m.submitGoalContinuation(display, prompt)
 }

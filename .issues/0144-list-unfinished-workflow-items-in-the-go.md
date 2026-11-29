@@ -1,7 +1,7 @@
 ---
 id: 144
 title: List unfinished workflow items in the goal continuation prompt
-status: open
+status: closed
 priority: medium
 labels:
     - feature
@@ -11,6 +11,7 @@ relations:
         - 143
 created: "2026-11-29"
 updated: "2026-11-29"
+closed: "2026-11-29"
 ---
 
 ## 背景
@@ -32,3 +33,9 @@ goal 与 workflow 目前完全不通。恢复一个 goal 时，模型看到的�
 ## 不做
 
 不让 workflow 影响 goal 的状态机；不在 continuation 里重复已完成项；不把清单内容塞进 system prompt。
+
+## 验证记录
+
+- 单元测试逐字节锁定无清单、空清单和全部 `done` 时的旧提示；覆盖各未完成状态、详情转义、512 字节临界值、以及超限时按顺序保留前三项和 TUI 查看提示。
+- 通过本地模拟供应商驱动 CLI：写入清单、退出、`neo resume` 后 `/goal resume`，检查供应商收到的首个续跑消息包含恢复的未完成项及详情、不重复 `done` 项；端到端用例连续通过 20 次。另验证清单在多次续跑中保留，清除后不再加入新提示。
+- `go test -race ./...`、`go vet ./...` 通过；两项固定面预算保持 8,259 和 9,971 字节。

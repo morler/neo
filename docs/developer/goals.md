@@ -113,6 +113,19 @@ Continuations are ordinary user turns. The core agent loop (`internal/agent`)
 knows nothing about goals, so running out of goals never changes how a turn is
 executed.
 
+### Workflow Context
+
+Each continuation includes the latest saved checklist items not marked `done`,
+with their status and any detail. This also works after `neo resume`; it does
+not make a checklist control whether the goal continues or completes. No
+section is added when there is no checklist or all items are done.
+
+The checklist section adds at most 512 UTF-8 bytes. If the items do not fit,
+it reports the total, shows up to the first three in checklist order, and
+points to the full checklist in the TUI transcript. The workflow status line
+shows current progress at a glance. The system prompt and tool schemas are
+unchanged.
+
 ### When Neo Does Not Continue
 
 A continuation starts only if all of these hold:
@@ -191,7 +204,7 @@ one bad test run — is not a reason to end a goal.
 
 | Path | Role |
 | --- | --- |
-| `internal/goal` | State, serialized transitions, attempt budget, blocked audit, the `goal` tool, continuation prompt text. Imports no other Neo package. |
+| `internal/goal` | State, serialized transitions, attempt budget, blocked audit, the `goal` tool, continuation prompt text. Does not depend on the agent loop. |
 | `internal/session` | Persists the optional `goal` object with the transcript. |
 | `internal/tui` | Slash commands, status card, handoff, idle scheduling, interrupt handling. |
 | `internal/config` | `goals.max_attempts`. |

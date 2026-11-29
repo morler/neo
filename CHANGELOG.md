@@ -6,6 +6,9 @@ All notable changes to Neo will be documented in this file.
 
 ### Added
 
+- Goal continuations include unfinished items from the latest workflow
+  checklist, including after session resume (#144).
+
 - Resuming or switching sessions restores the last workflow checklist with its
   item statuses and details. `/clear` drops it alongside the goal (#143).
 

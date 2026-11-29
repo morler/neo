@@ -3,6 +3,8 @@ package goal
 import (
 	"fmt"
 	"strings"
+
+	"github.com/owainlewis/neo/internal/workflow"
 )
 
 // continuationHeader marks an automatic continuation turn in the transcript.
@@ -22,7 +24,7 @@ const continuationHeader = "↳ goal continuation"
 // carries human-readable rules, and the numbers that matter — the blocked
 // threshold and the attempt budget — are the ones the manager actually
 // enforces.
-func ContinuationPrompt(s State, limits Limits) string {
+func ContinuationPrompt(s State, limits Limits, checklist *workflow.State) string {
 	limits = normalizeLimits(limits)
 	var b strings.Builder
 	b.WriteString(continuationHeader)
@@ -59,6 +61,7 @@ func ContinuationPrompt(s State, limits Limits) string {
 	b.WriteString("The attempt budget is a stop condition, not a deadline to declare false completion.\n")
 	b.WriteString("\nIf the goal still needs work, do it now. If it is verified, mark it complete. ")
 	b.WriteString("If it is truly blocked, mark it blocked and explain the blocker.\n")
+	b.WriteString(continuationWorkflow(checklist))
 	return b.String()
 }
 
