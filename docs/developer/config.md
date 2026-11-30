@@ -81,7 +81,8 @@ The embedded source, including annotated provider examples, is
 ## Decision models
 
 The `decide` tool is off by default. Set `decision_model.provider` in the config
-Neo loads to enable it. The decision backend is separate from the chat
+Neo loads to enable it. When `script` is enabled, the main agent can also
+call `tools.decide` from JavaScript. The decision backend is separate from the chat
 `provider` and `model`; `/provider` and `/model` do not change it. Setting an
 API key alone does not enable the tool. Restart Neo after changing these
 settings.

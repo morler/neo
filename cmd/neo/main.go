@@ -530,8 +530,10 @@ func newRegistry(cwd, root string, extra ...tools.Tool) *tools.Registry {
 // it, and bash names it from the place the model reads before choosing a tool.
 func registryFor(cfg *config.Config, cwd, root string, extra ...tools.Tool) *tools.Registry {
 	scripted := cfg == nil || cfg.ScriptEnabled()
+	var decide tools.Decide
 	if cfg != nil && cfg.DecisionModel.Provider != "" {
-		extra = append(extra, tools.Decide{Client: decision.NewClient(cfg.DecisionModel)})
+		decide = tools.Decide{Client: decision.NewClient(cfg.DecisionModel)}
+		extra = append(extra, decide)
 	}
 
 	if cfg == nil || !cfg.ClassicCodeMode() {
@@ -542,6 +544,7 @@ func registryFor(cfg *config.Config, cwd, root string, extra ...tools.Tool) *too
 			tools.Glob{Root: root, Absolute: true},
 		}, tools.NewFileTools()...)
 		code := tools.NewScript(codeFiles)
+		code.Decide = decide
 		code.CodeMode = true
 		code.CWD = cwd
 		code.Session = &tools.ScriptSession{}
@@ -571,7 +574,9 @@ func registryFor(cfg *config.Config, cwd, root string, extra ...tools.Tool) *too
 		tools.Bash{Timeout: tools.DefaultBashTimeout, CWD: cwd, ScriptAvailable: scripted},
 	}, files...)
 	if scripted {
-		base = append(base, tools.NewScript(files))
+		script := tools.NewScript(files)
+		script.Decide = decide
+		base = append(base, script)
 	}
 	return tools.NewRegistry(append(base, extra...)...)
 }

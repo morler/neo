@@ -64,18 +64,19 @@ const scriptWrapper = `(function (source) {
 // adding a tool has to be an edit to this file. A tool that appears by accident
 // is a tool whose approvals and output limits nobody reviewed.
 type Script struct {
-	// Read, Grep, Glob, Write, and Edit are the whole surface a script has.
+	// These are the only tools a script can call. Decide is optional.
 	// Each one is an explicit line in globals and every one passes through the
 	// approval gate, so a capability cannot appear here by accident.
 	//
 	// bash is absent on purpose: Neo does not parse shell commands, so it
 	// cannot tell a read from a write, and a tool it cannot classify makes the
 	// approvals above decorative.
-	Read  ReadFile
-	Grep  Grep
-	Glob  Glob
-	Write WriteFile
-	Edit  EditFile
+	Read   ReadFile
+	Grep   Grep
+	Glob   Glob
+	Write  WriteFile
+	Edit   EditFile
+	Decide Decide // Enabled only when the composition root supplies a client.
 
 	// Timeout bounds one script. Zero means DefaultScriptTimeout. A script that
 	// has not finished by then is interrupted, which is the only way to stop a
@@ -140,8 +141,8 @@ func (s Script) Spec() llm.ToolSpec {
 		Description: `Run JavaScript that calls tools and returns its last expression's value.
 Use it when a later step depends on an earlier result: filter, count, or branch over tool output inside the script instead of sending it back and forth.
 Inside the script: tools.read_file, tools.grep, tools.glob, tools.write_file, tools.edit_file, with the same arguments as at top level. All return strings; grep returns "path:line:text" lines, glob one path per line.
-No bash, no import, no network. Writes pass the same approval a top-level call does.
-Synchronous only; top-level await is an error. The last expression is the result: strings as-is, other values JSON.`,
+No bash, no import, ` + s.scriptNetworkDescription() + `. Writes pass the same approval a top-level call does.
+Synchronous only; top-level await is an error. The last expression is the result: strings as-is, other values JSON.` + s.decisionDescription(),
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -153,6 +154,20 @@ Synchronous only; top-level await is an error. The last expression is the result
 			"required": []string{"source"},
 		},
 	}
+}
+
+func (s Script) scriptNetworkDescription() string {
+	if s.Decide.Client == nil {
+		return "no network"
+	}
+	return "no direct network access"
+}
+
+func (s Script) decisionDescription() string {
+	if s.Decide.Client == nil {
+		return ""
+	}
+	return "\nAlso available: tools.decide with {state, questions} as at top level. Sends those values to the configured decision endpoint, returns a JSON string, and uses the same approval rule as decide."
 }
 
 func (s Script) timeout() time.Duration {
@@ -204,7 +219,9 @@ func (s Script) Run(ctx context.Context, input map[string]any) (string, error) {
 
 	rt := moejs.NewRuntime(moejs.Options{MemoryLimit: s.memoryLimit()})
 	console := &consoleLog{}
-	if err := s.bindGlobals(rt, ctx, console); err != nil {
+	runCtx, cancel := context.WithTimeout(ctx, s.timeout())
+	defer cancel()
+	if err := s.bindGlobals(rt, runCtx, console); err != nil {
 		return "", fmt.Errorf("script setup: %w", err)
 	}
 	if err := rt.SetGlobal(scriptSourceKey, source); err != nil {
@@ -215,8 +232,6 @@ func (s Script) Run(ctx context.Context, input map[string]any) (string, error) {
 	// cancellation, so an interrupted turn reports its real cause instead of
 	// waiting out the script's timeout. AfterFunc is what lets the engine stop:
 	// RunScript is a single blocking call and cannot select on ctx itself.
-	runCtx, cancel := context.WithTimeout(ctx, s.timeout())
-	defer cancel()
 	stop := context.AfterFunc(runCtx, func() { rt.Interrupt(context.Cause(runCtx)) })
 	defer stop()
 
@@ -280,6 +295,9 @@ func (s Script) globals(ctx context.Context, calls *subCallCounter) map[string]a
 		"glob":       s.hostTool(ctx, s.Glob, calls, hostCall{required: "pattern"}),
 		"write_file": s.hostTool(ctx, s.Write, calls, hostCall{required: "path", path: "path"}),
 		"edit_file":  s.hostTool(ctx, s.Edit, calls, hostCall{required: "path", path: "path"}),
+	}
+	if s.Decide.Client != nil {
+		globals["decide"] = s.hostTool(ctx, s.Decide, calls, hostCall{})
 	}
 	if s.CodeMode {
 		globals["run"] = s.runTool(ctx, calls)
@@ -354,8 +372,14 @@ func (s Script) hostTool(ctx context.Context, t Tool, calls *subCallCounter, cal
 				// string is the obvious mistake, and measured runs made it in five
 				// of five sessions. Binding it to the one required string field is
 				// unambiguous: it is what the model meant.
+				if call.required == "" {
+					return engine.Undefined(), fmt.Errorf("%s takes an object of named arguments", t.Name())
+				}
 				input[call.required] = value
 			default:
+				if call.required == "" {
+					return engine.Undefined(), fmt.Errorf("%s takes an object of named arguments, not %T", t.Name(), converted)
+				}
 				return engine.Undefined(), fmt.Errorf("%s takes an object of named arguments, not %T; write %s({%s: ...})", t.Name(), converted, t.Name(), call.required)
 			}
 		}
@@ -465,8 +489,8 @@ func awaitHint(source string) string {
 	return "; scripts are synchronous and there is no top-level await, so call the tools directly and use their return value, e.g. `const n = tools.grep({pattern: \"func \"}).split(\"\\n\").filter(Boolean).length; n + \" matches\"`"
 }
 
-// scriptHostToolNames lists the tools globals exposes. A test keeps the two in
-// step: a tool added without its name here would lose the namespace hint below.
+// scriptHostToolNames lists the always-present file tools globals exposes.
+// A test keeps these names in step with the namespace hint below.
 var scriptHostToolNames = []string{"read_file", "grep", "glob", "write_file", "edit_file"}
 
 // ScriptHostToolNames returns a copy of that list, so the test that pins it to
@@ -554,7 +578,9 @@ func (s Script) runInSession(ctx context.Context, wrapper *moejs.Script, source 
 		sess.rt = moejs.NewRuntime(moejs.Options{MemoryLimit: s.memoryLimit()})
 	}
 	rt := sess.rt
-	if err := s.bindGlobals(rt, ctx, nil); err != nil {
+	runCtx, cancel := context.WithTimeout(ctx, s.timeout())
+	defer cancel()
+	if err := s.bindGlobals(rt, runCtx, nil); err != nil {
 		return "", fmt.Errorf("script setup: %w", err)
 	}
 	if err := rt.SetGlobal(scriptSourceKey, source); err != nil {
@@ -563,8 +589,6 @@ func (s Script) runInSession(ctx context.Context, wrapper *moejs.Script, source 
 	// An interrupt from the previous call would stop this one before it runs.
 	rt.ClearInterrupt()
 
-	runCtx, cancel := context.WithTimeout(ctx, s.timeout())
-	defer cancel()
 	stop := context.AfterFunc(runCtx, func() { rt.Interrupt(context.Cause(runCtx)) })
 	defer stop()
 
@@ -591,7 +615,7 @@ func (s Script) codeModeSpec() llm.ToolSpec {
 Inside the script: tools.read_file, tools.grep, tools.glob, tools.write_file, tools.edit_file, all returning strings (grep returns "path:line:text" lines, glob one path per line); read_file({raw:true}) drops line numbers for edit_file.
 Start programs with run(["prog", "arg"], 10) or run(["prog", "arg"], {timeout: 10, cwd: "..."}), which returns {stdout, stderr, code}; a non-zero code is data, not a failure. Use it for git, tests and builds; timeoutSeconds works too.
 No import. Writes pass the same approval a top-level call does. Synchronous only; top-level await is an error.
-Assign to globalThis (globalThis.cwd = ...) for state a later call needs; each call has its own scope otherwise.`,
+Assign to globalThis (globalThis.cwd = ...) for state a later call needs; each call has its own scope otherwise.` + s.decisionDescription(),
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -667,13 +691,13 @@ func (s Script) runCodeMode(ctx context.Context, source string) (string, error) 
 	}
 	rt := sess.rt
 	console := s.takeConsole()
-	if err := s.bindGlobals(rt, ctx, console); err != nil {
+	runCtx, cancel := context.WithTimeout(ctx, s.timeout())
+	defer cancel()
+	if err := s.bindGlobals(rt, runCtx, console); err != nil {
 		return "", fmt.Errorf("script setup: %w", err)
 	}
 	rt.ClearInterrupt()
 
-	runCtx, cancel := context.WithTimeout(ctx, s.timeout())
-	defer cancel()
 	stop := context.AfterFunc(runCtx, func() { rt.Interrupt(context.Cause(runCtx)) })
 	defer stop()
 

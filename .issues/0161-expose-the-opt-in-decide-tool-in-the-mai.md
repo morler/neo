@@ -1,7 +1,7 @@
 ---
 id: 161
 title: Expose the opt-in decide tool in the main agent's script allowlist
-status: open
+status: closed
 priority: medium
 labels:
     - feature
@@ -11,6 +11,7 @@ relations:
         - 162
 created: "2026-11-30"
 updated: "2026-11-30"
+closed: "2026-11-30"
 ---
 
 ## 背景

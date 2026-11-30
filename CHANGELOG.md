@@ -14,6 +14,8 @@ All notable changes to Neo will be documented in this file.
 - The optional `decide` tool sends named choice questions to a separate decision
   model in chat or `neo run`. It supports TypeSafe and OpenRouter System One,
   and OpenAI Decisions. It is off unless `decision_model.provider` is set (#159).
+- When a decision model and scripting are both enabled, the main agent can
+  call `tools.decide` from `script` with the same approval rule (#161).
 - Custom chat providers can opt in to the `prompt_cache_key` routing hint when
   their gateway supports it (#156).
 - Set reasoning effort per provider and model in `model_settings`. The chat

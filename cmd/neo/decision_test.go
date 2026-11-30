@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/owainlewis/neo/internal/agent"
 	"github.com/owainlewis/neo/internal/config"
 	"github.com/owainlewis/neo/internal/decision"
 	"github.com/owainlewis/neo/internal/llm"
@@ -23,6 +25,7 @@ import (
 
 const decisionArguments = `{"state":"fruit: pear","questions":[{"name":"fruit","instructions":"Is it a pear?","choices":[{"value":"yes","description":"It is"},{"value":"no","description":"It is not"}]}]}`
 const decisionResult = `{"answers":{"fruit":{"choice":"yes","confidence":0.8}}}`
+const decisionWireRequest = `{"model":"jev-latest","state":"fruit: pear","questions":{"fruit":{"type":"choice","instructions":"Is it a pear?","criteria":{"yes":"It is","no":"It is not"}}}}`
 
 func localDecisionServer(t *testing.T) (string, *atomic.Int32) {
 	t.Helper()
@@ -34,7 +37,11 @@ func localDecisionServer(t *testing.T) (string, *atomic.Int32) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
-		if len(got) != 3 || got["state"] != "fruit: pear" || got["model"] != "jev-latest" || got["questions"] == nil {
+		var want map[string]any
+		if err := json.Unmarshal([]byte(decisionWireRequest), &want); err != nil {
+			t.Errorf("decode expected request: %v", err)
+		}
+		if !reflect.DeepEqual(got, want) {
 			t.Errorf("unexpected request: %v", got)
 		}
 		if r.URL.Path != "/custom-decision" || r.Header.Get("Authorization") != "Bearer fake-decision-key" {
@@ -58,6 +65,15 @@ func TestDecisionToolInChatAndCodeModeSwitch(t *testing.T) {
 			cfg := keylessConfig()
 			cfg.Features.CodeMode = surface
 			cwd := t.TempDir()
+			path := filepath.Join(cwd, "fruit.txt")
+			if err := os.WriteFile(path, []byte("fruit: pear\nprivate note not for the endpoint\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			source := fmt.Sprintf(`
+const input = %s;
+input.state = tools.read_file({path: %q, raw: true}).split("\n")[0];
+const answers = JSON.parse(tools.decide(input)).answers;
+answers.fruit.confidence >= 0.75 ? answers.fruit.choice : "review"`, decisionArguments, path)
 			sess := &session.Session{}
 			streams, _, _ := bufferedStdio()
 			prov := &llmtest.FakeProvider{}
@@ -66,19 +82,40 @@ func TestDecisionToolInChatAndCodeModeSwitch(t *testing.T) {
 			if got, failed := disabled.runtime.ag.RunTool(t.Context(), "decide", input); !failed || !strings.Contains(got, "unknown tool") || calls.Load() != before {
 				t.Fatalf("decide must be disabled despite the API key: %q, %t", got, failed)
 			}
+			if got, failed := disabled.runtime.ag.RunTool(t.Context(), "script", map[string]any{"source": "typeof tools.decide"}); failed || got != "undefined" {
+				t.Fatalf("script decide must be disabled despite the API key: %q, %t", got, failed)
+			}
 			cfg.DecisionModel = decision.Config{Provider: "typesafe", Endpoint: endpoint}
 			enabled, _ := buildChatRuntime(t.Context(), cfg, prov, cfg.Provider, cfg.Model, sess, profile.Profile{}, cwd, cwd, streams)
 			ag := enabled.runtime.ag
-			for _, script := range []bool{true, false} {
+			for _, script := range []bool{true, false, true} {
 				if err := enabled.runtime.switchCodeMode(script); err != nil {
 					t.Fatal(err)
+				}
+				got, failed := ag.RunTool(t.Context(), "script", map[string]any{"source": source})
+				if script && (failed || got != "yes") || !script && (!failed || !strings.Contains(got, "unknown tool")) {
+					t.Fatalf("script with enabled=%t: %q, %t", script, got, failed)
 				}
 				if got, failed := ag.RunTool(t.Context(), "decide", input); failed || got != decisionResult {
 					t.Fatalf("decide with script=%t: %q, %t", script, got, failed)
 				}
 			}
-			if got := calls.Load() - before; got != 2 {
-				t.Fatalf("decision requests = %d, want 2", got)
+			cfg.ToolApprovals = []string{"decide"}
+			guarded, _ := buildChatRuntime(t.Context(), cfg, prov, cfg.Provider, cfg.Model, sess, profile.Profile{}, cwd, cwd, streams)
+			var asked int
+			guarded.runtime.ag.SetApprover(func(_ context.Context, req agent.ApprovalRequest) (bool, error) {
+				asked++
+				if req.ToolName != "decide" || req.Parent != "script" || req.Args["state"] != "fruit: pear" {
+					t.Errorf("unexpected approval request: %+v", req)
+				}
+				return false, nil
+			})
+			got, failed := guarded.runtime.ag.RunTool(t.Context(), "script", map[string]any{"source": source})
+			if asked != 1 || !failed || !strings.Contains(got, "user denied") {
+				t.Fatalf("script approval: asked=%d, result=%q, failed=%t", asked, got, failed)
+			}
+			if got := calls.Load() - before; got != 5 {
+				t.Fatalf("decision requests = %d, want 5", got)
 			}
 		})
 	}
@@ -88,7 +125,12 @@ func TestDecisionToolDoesNotReachSubagents(t *testing.T) {
 	cfg := keylessConfig()
 	cfg.DecisionModel = decision.Config{Provider: "typesafe"}
 	dir := t.TempDir()
-	fake := &llmtest.FakeProvider{Responses: []llm.Response{llmtest.Text("done"), llmtest.Text("done")}}
+	fake := &llmtest.FakeProvider{Responses: []llm.Response{
+		llmtest.Text("done"),
+		{Content: []llm.ContentBlock{{Type: "tool_use", ID: "probe", Name: "script",
+			Input: map[string]any{"source": "typeof tools.decide"}}}, StopReason: "tool_use"},
+		llmtest.Text("done"),
+	}}
 	worker, _, _ := chatAgentTool(fake, cfg.Model, dir, dir, cfg)
 	for _, mode := range []subagent.AgentMode{subagent.AgentModeInspect, subagent.AgentModeWork} {
 		result, err := worker.Run(t.Context(), map[string]any{"prompt": "synthetic task", "mode": string(mode)})
@@ -96,10 +138,14 @@ func TestDecisionToolDoesNotReachSubagents(t *testing.T) {
 			t.Fatalf("%s: %s, %v", mode, result, err)
 		}
 	}
-	if len(fake.Calls) != 2 {
+	if len(fake.Calls) != 3 {
 		t.Fatalf("requests = %d", len(fake.Calls))
 	}
-	for i, want := range [][]string{{"glob", "grep", "read_file"}, {"script"}} {
+	last := fake.Calls[2].Messages[len(fake.Calls[2].Messages)-1].Content[0]
+	if last.Type != "tool_result" || last.Content != "undefined" || last.IsError {
+		t.Fatalf("work child script decide = %+v, want undefined", last)
+	}
+	for i, want := range [][]string{{"glob", "grep", "read_file"}, {"script"}, {"script"}} {
 		var got []string
 		for _, tool := range fake.Calls[i].Tools {
 			got = append(got, tool.Name)
@@ -120,22 +166,39 @@ func TestDecisionToolInHeadlessRun(t *testing.T) {
 				}
 				if n == 0 {
 					// Inspect the actual tool schema advertised by the chat adapter.
-					found := false
+					found, scriptAdvertisesDecide := false, false
 					for _, tool := range req.Raw["tools"].([]any) {
-						if tool.(map[string]any)["function"].(map[string]any)["name"] == "decide" {
+						fn := tool.(map[string]any)["function"].(map[string]any)
+						switch fn["name"] {
+						case "decide":
 							found = true
+						case "script":
+							scriptAdvertisesDecide = strings.Contains(fn["description"].(string), "tools.decide")
 						}
 					}
 					if found != enabled {
 						t.Errorf("decide advertised = %t, want %t", found, enabled)
 					}
-					if enabled {
-						return toolCallResponse("call_decide", "decide", decisionArguments)
+					if scriptAdvertisesDecide != enabled {
+						t.Errorf("script advertises decide = %t, want %t", scriptAdvertisesDecide, enabled)
 					}
-					return textResponse("done")
+					source := "typeof tools.decide"
+					if enabled {
+						source = "tools.decide(" + decisionArguments + ")"
+					}
+					args, err := json.Marshal(map[string]string{"source": source})
+					if err != nil {
+						t.Errorf("marshal script input: %v", err)
+						return textResponse("error")
+					}
+					return toolCallResponse("call_script", "script", string(args))
+				}
+				want := "undefined"
+				if enabled {
+					want = decisionResult
 				}
 				for _, message := range req.Messages {
-					if message.Role == "tool" && message.ToolCallID == "call_decide" && message.Content == decisionResult {
+					if message.Role == "tool" && message.ToolCallID == "call_script" && message.Content == want {
 						return textResponse("done")
 					}
 				}

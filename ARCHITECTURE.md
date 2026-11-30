@@ -334,7 +334,7 @@ arguments cannot declare themselves parallel-safe.
 | `grep` | `internal/tools` | Regex search under the workspace, capped by match count. |
 | `glob` | `internal/tools` | Glob search under the workspace, capped by match count. |
 | `script` | `internal/tools` | Default entry point for files, search, and commands; classic mode keeps the separate coding tools. |
-| `decide` | `internal/tools` | Sends only the supplied state and questions to the configured decision model; opt-in for the main agent in chat and headless runs. |
+| `decide` | `internal/tools` | Sends only the supplied state and questions to the configured decision model; opt-in for the main agent in chat and headless runs, at top level and inside `script` when available. |
 | `workflow` | `internal/workflow` | Emits checklist state for the interactive UI. |
 | `goal` | `internal/goal` | Lets the main chat agent read the goal or report it complete or blocked. |
 | `agent` | `internal/subagent` | Runs a supervised child agent and returns its report. |

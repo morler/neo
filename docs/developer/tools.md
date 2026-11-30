@@ -12,7 +12,7 @@ Neo exposes a small built-in tool surface to the model.
 | `goal` | Interactive chat | Read or finish the session's standing goal. `action: "get"` reports the goal id, objective, status, attempt budget, and stopping rules; `complete` and `blocked` need that goal id plus a reason. The tool cannot pause, resume, clear, or change the budget. |
 | `grep` | Chat and headless | Search the workspace with a regular expression, honouring `.gitignore`. Returns matching lines as `path:line:text`. |
 | `read_file` | Chat and headless | Read a file from disk, prefixing each line with its 1-indexed number and a tab so the numbers match what `grep` reports. Returns up to `tools.MaxOutputBytes` (64 KiB); use `offset` and `limit` to page through larger files. A larger window returns its first page plus a `retry with offset=N, limit=M` marker naming the line that did not fit. Pass `raw: true` to omit the gutter and get the file's own text, which is what `edit_file` matches, so a script can read and edit in one call without stripping line numbers by hand. |
-| `script` | Default surface | Run JavaScript that can call a whitelisted tool set, returning its last expression's value. On the code-mode surface (the default) it is how every file and command action happens: globals include `run(argv, timeoutSeconds)` for programs, `console`/`print`, and one interpreter kept for the session so `globalThis.x = …` survives between calls, while local declarations stay per call. `run` returns `{stdout, stderr, code}` and a non-zero code is data, not an error. On the classic surface it is the opt-in batch tool with only the file globals. Either way the whitelist is `read_file`, `grep`, `glob`, `write_file`, `edit_file`; `bash` is never included and there is no `import`. A bare string argument binds to the tool's one required field, so `glob(\"*\")` works as well as `glob({pattern: \"*\"})`. Each scripted call passes the same approval matcher a top-level call would. |
+| `script` | Default surface | Run JavaScript that can call a whitelisted tool set, returning its last expression's value. On the code-mode surface (the default) it is how every file and command action happens: globals include `run(argv, timeoutSeconds)` for programs, `console`/`print`, and one interpreter kept for the session so `globalThis.x = …` survives between calls, while local declarations stay per call. `run` returns `{stdout, stderr, code}` and a non-zero code is data, not an error. On the classic surface it is the opt-in batch tool without `run()`. The file-tool whitelist is `read_file`, `grep`, `glob`, `write_file`, `edit_file`; the main agent can also reach `tools.decide` when a decision model is configured. `bash` is never included and there is no `import`. A bare string argument binds to the tool's one required field, so `glob(\"*\")` works as well as `glob({pattern: \"*\"})`. Each scripted call passes the same approval matcher a top-level call would. |
 | `workflow` | Interactive chat | Create or update the visible workflow checklist. Neo attaches the coordinator's tool activity, and the activity of any child whose parent `agent` call is still running, to the active item automatically. A child that finishes or fails replaces that detail with `Subagent finished` or `Subagent failed`. |
 | `write_file` | Chat and headless | Write content to a file, creating parent directories. Overwrites the file if it exists. |
 
@@ -44,8 +44,8 @@ In classic mode the setting only removes the opt-in page tool, because `bash` is
 how a classic child acts. A child's script shares the file tools a later edit consults, so a read
 inside a script counts as the child having seen the file.
 
-Both sides of a script are observable. Every file-tool call and every `run()` call
-reports a start before it executes and a completion after, keyed by
+Both sides of a script are observable. Every file-tool, `decide`, and `run()`
+call reports a start before it executes and a completion after, keyed by
 `<parent>#<n>` with one counter per script, so the coordinator's receipt rows and
 a delegated child's workflow detail both show what is running rather than only
 that the script was called.
@@ -71,8 +71,10 @@ against its 10,000 budget.
 ## Decision model tool
 
 When [enabled](config.md#decision-models), `decide` is available to the main
-agent in chat and `neo run`, in both classic and code mode. It is not a script
-global or a subagent tool. Each call sends only the supplied `state` (text or a
+agent in chat and `neo run`, in both classic and code mode. When `script` is
+also enabled, JavaScript in the main agent can call the same tool as
+`tools.decide({state, questions})`. Neither entry point is available to
+subagents. Each call sends only the supplied `state` (text or a
 JSON object) and `questions` to the configured endpoint, plus the configured
 model ID and an authentication header. Neo does not automatically attach the
 conversation, repository contents, or environment. Include only the data the
@@ -90,6 +92,27 @@ tool errors. Neo does not retry, follow redirects, or fall back to the chat
 model. Requests and responses are capped at 1 MiB each, and the tool result is
 capped at 64 KiB. Each request has a 10-second timeout and stops earlier if
 the caller cancels or has an earlier deadline.
+
+In a script, `tools.decide` is synchronous: it returns a JSON string and throws
+on failure. In chat, `tool_approvals: [decide]` applies to both direct and script
+calls; denial prevents the request and appears as a failed script sub-call.
+`neo run` has no interactive approval. Here is a script that returns only the
+chosen label:
+
+```js
+const result = tools.decide({
+  state: "The fruit is a pear.",
+  questions: [{
+    name: "fruit",
+    instructions: "Which fruit does the state name?",
+    choices: [
+      {value: "pear", description: "The state names a pear."},
+      {value: "other", description: "The state names a different fruit or no fruit."},
+    ],
+  }],
+});
+JSON.parse(result).answers.fruit.choice
+```
 
 Optional smoke test: with the selected provider's key exported and chat set up,
 run this synthetic example. It makes a paid request if the endpoint charges.
