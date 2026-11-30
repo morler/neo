@@ -20,9 +20,9 @@ specific model vendor. `cmd/neo` composes those product capabilities around the
 loop through interfaces.
 
 Neo is local-first. There is no Neo server, database, daemon, plugin runtime, or
-telemetry service. The process talks directly to the selected model provider and
-stores configuration, credentials, and resumable sessions on the local
-filesystem.
+telemetry service. The process talks directly to the selected chat provider
+and, on an explicit `decide` call, to the optional decision provider. It stores
+configuration, credentials, and resumable sessions on the local filesystem.
 
 Neo is a Go module licensed under the MIT License.
 
@@ -131,8 +131,9 @@ terminate the process themselves, so all deferred cleanup runs before exit.
 3. Load the first available neo.yaml configuration
 4. Select the provider and model, preferring saved session metadata when resuming
 5. Resolve the repository workspace root
-6. Construct workflow and subagent capabilities, then build the tool registry
-7. For a new chat, create the local session
+6. For a new chat, create the local session
+7. Restore the goal when resuming, then build the registry with workflow, goal,
+   subagents when cwd is available, and the optional decide tool
 8. Discover skills and AGENTS.md files when enabled
 9. Build flattened and segmented system prompts
 10. Build the optional interactive approval matcher
@@ -152,7 +153,7 @@ embedded internal/config/defaults/neo.yaml
 ```
 
 Files are not merged. Parsing applies defaults and validates provider,
-authentication, subagent backend, and optional tool approvals before the chat
+authentication, subagent backend, decision model settings, and optional tool approvals before the chat
 starts.
 
 ### Resume
@@ -165,17 +166,16 @@ preserved in storage; adapters ignore blocks they cannot safely replay.
 
 ### Headless Run
 
-`neo run` uses the same provider interface, agent loop, compactor, base tools,
-project instructions, and advertised skill catalog as interactive chat, with
-these differences:
+`neo run` uses the same chat provider interface, agent loop, compactor, coding
+surface, and project instructions as interactive chat, with these differences:
 
 - it processes one prompt and exits;
-- it receives the standard headless tool registry;
+- it can call `decide` when a decision model is configured;
 - it has a default ten-minute wall-clock timeout;
 - it does not create or update a session;
 - it can return a JSON summary with timing and tool counts;
-- it does not expand `$name` or `/name` skill invocations;
-- it has no interactive approvals, subagent tool, or visible workflow tool.
+- it does not advertise the skill catalog or expand `$name` or `/name` skill invocations;
+- it has no interactive approvals or `agent`, `goal`, or `workflow` tools.
 
 ---
 
@@ -281,7 +281,7 @@ Unknown, denied, failed, canceled, and skipped calls still produce error-shaped
 tool results. This keeps the transcript structurally valid for the next
 provider call.
 
-Tool result content is capped at 256 KiB before it enters the transcript.
+Tool result content is capped at 64 KiB before it enters the transcript.
 Individual tools also apply narrower limits where appropriate.
 
 ### Steering and Cancellation
@@ -333,7 +333,10 @@ arguments cannot declare themselves parallel-safe.
 | `edit_file` | `internal/tools` | Replaces exactly one occurrence of a string. |
 | `grep` | `internal/tools` | Regex search under the workspace, capped by match count. |
 | `glob` | `internal/tools` | Glob search under the workspace, capped by match count. |
+| `script` | `internal/tools` | Default entry point for files, search, and commands; classic mode keeps the separate coding tools. |
+| `decide` | `internal/tools` | Sends only the supplied state and questions to the configured decision model; opt-in for the main agent in chat and headless runs. |
 | `workflow` | `internal/workflow` | Emits checklist state for the interactive UI. |
+| `goal` | `internal/goal` | Lets the main chat agent read the goal or report it complete or blocked. |
 | `agent` | `internal/subagent` | Runs a supervised child agent and returns its report. |
 
 The composition root decides which tools are present. The core loop does not
@@ -454,7 +457,7 @@ Two modes define immutable capabilities for a run:
 
 | Mode | Tools | Scheduling |
 | --- | --- | --- |
-| `work` | bash, read, write, edit, grep, glob | serial |
+| `work` | `script` in code mode; separate coding tools and optional `script` in classic mode | serial |
 | `inspect` | read, grep, glob | parallel-safe |
 
 If no separate subagent backend is configured, future children follow the
@@ -472,7 +475,7 @@ Neo stores user state below `~/.neo/`. There is no database.
 | `~/.neo/config.yaml` | `internal/config` | optional user configuration |
 | `~/.neo/auth.json` | `internal/auth` | refreshable OpenAI subscription credentials |
 | `~/.neo/sessions/index.json` | `internal/session` | session metadata index |
-| `~/.neo/sessions/<id>.json` | `internal/session` | full transcript, backend metadata, cwd, and usage |
+| `~/.neo/sessions/<id>.json` | `internal/session` | transcript, backend metadata, cwd, usage, and optional goal, checklist, and file-write summary |
 | `~/.neo/AGENTS.md` | `internal/projectctx` | optional global project instructions |
 | `~/.neo/skills/<name>/SKILL.md` | `internal/skills` | user-global reusable skills |
 | `~/.agents/skills/<name>/SKILL.md` | `internal/skills` | shared cross-tool skills, below `~/.neo/skills` |
@@ -541,6 +544,7 @@ expanded into a user turn when the user references `$name` or invokes
 | `internal/auth/` | Device-code login, token refresh, credential storage | Used only for OpenAI subscription auth. |
 | `internal/compact/` | Compactor interface, transcript summarization, safe splitting | No session persistence or UI. |
 | `internal/config/` | Config discovery, defaults, validation, feature flags | No provider construction. |
+| `internal/decision/` | Typed decision API client | Separate from chat providers; invoked only through the opt-in tool. |
 | `internal/goal/` | Session goal state, status transitions, attempt budget, blocked audit, `goal` tool, continuation prompt text | Product control state; the agent loop never sees it. |
 | `internal/llm/` | Shared request, response, message, content, usage, and provider types | No network transport in the root package. |
 | `internal/llm/chatcompletions/` | Reusable OpenAI-compatible wire conversion and HTTP client | Used by provider setup packages such as OpenRouter. |
@@ -569,7 +573,9 @@ contains tool execution, and locally persisted secrets.
 
 Conversation messages, system instructions, attached images, and tool results
 are sent to the configured provider. Users should assume that any content placed
-in the active transcript can cross that network boundary.
+in the active transcript can cross that network boundary. With the optional
+`decide` tool, explicitly supplied state and questions also go to the selected
+decision endpoint. Its result can return to the chat provider as a tool result.
 
 API keys are read from environment variables. OpenAI subscription access and
 refresh tokens are stored in `~/.neo/auth.json`. Debug logging is optional and
@@ -599,8 +605,8 @@ host filesystem.
 | --- | --- |
 | Agent loop | 500 provider turns |
 | Concurrent parallel tools | 8 by default |
-| Tool result in transcript | 256 KiB |
-| Direct file read | about 256 KiB per selection |
+| Tool result in transcript | 64 KiB |
+| Direct file read | up to 64 KiB per call |
 | Primary shell command | 2 minutes with bounded output |
 | Headless run | 10 minutes by default |
 | Child agents | 20 per interactive session |
@@ -645,7 +651,7 @@ These are current architectural limits, not planned behavior:
 | 2 | Single-process local stores | Auth and session index updates have no cross-process lock, so concurrent writers can lose logical updates. |
 | 3 | Approximate compaction threshold | Context use is estimated from characters rather than provider tokenization. |
 | 4 | Provider feature differences | Prompt caching, opaque reasoning replay, model discovery, image handling, and usage fields vary by adapter. |
-| 5 | In-memory workflow state | The visible checklist is UI state and is not a durable workflow execution engine. |
+| 5 | No durable workflow execution | Neo saves and restores the visible checklist, but does not schedule or resume work from its item statuses. |
 | 6 | In-memory subagent supervision | Child state and events exist only for the current process and are not resumable after exit. |
 | 7 | Best-effort attachments | Unreadable image attachments are skipped with an inline note instead of failing the turn. |
 

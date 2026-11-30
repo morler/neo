@@ -5,6 +5,7 @@ Neo exposes a small built-in tool surface to the model.
 | Tool | Surface | Description |
 | --- | --- | --- |
 | `agent` | Interactive chat | Spawn a fresh subagent with a self-contained prompt. `mode: "work"` is writable and serial; `mode: "inspect"` is read-only and parallel-safe. |
+| `decide` | Chat and headless, opt-in | Send a batch of named choice questions to the configured decision API. |
 | `bash` | Chat and headless | Run a shell command via `/bin/bash -c`. Returns bounded combined stdout and stderr, retaining the start and end when truncated. Optional `timeout` in seconds. |
 | `edit_file` | Chat and headless | Replace exactly one occurrence of `old_string` with `new_string`. Fails if the old text is missing, appears more than once, or the file changed since the agent last read it. `old_string` matches the file's raw text, so the line-number gutter `read_file` adds must be stripped first. |
 | `glob` | Chat and headless | List workspace files matching a glob pattern, honouring `.gitignore`. Supports `**` for recursive matches. Returns one path per line. |
@@ -19,7 +20,8 @@ The default surface is **code mode**: the model acts by writing code in the
 `script` tool, which carries `run()` for programs, a console, and one interpreter
 per session, and keeps `agent`, `goal` and `workflow` because those coordinate
 rather than act. `features.codemode: classic` restores the separate per-action
-tools in the table above.
+tools in the table above. The optional `decide` tool is registered separately
+on both surfaces and stays available when `script` is off.
 
 Process execution loses its confirmation hook in either surface: `tool_approvals`
 can match `bash` but cannot see inside `run()`, which is the same position
@@ -65,6 +67,36 @@ choose otherwise. The sentence is in the schema rather than the delegation promp
 section because the script floor had 46 bytes of headroom, and the same
 sentence in the tool description cost 144 and pushed that floor to 10,098
 against its 10,000 budget.
+
+## Decision model tool
+
+When [enabled](config.md#decision-models), `decide` is available to the main
+agent in chat and `neo run`, in both classic and code mode. It is not a script
+global or a subagent tool. Each call sends only the supplied `state` (text or a
+JSON object) and `questions` to the configured endpoint, plus the configured
+model ID and an authentication header. Neo does not automatically attach the
+conversation, repository contents, or environment. Include only the data the
+service needs.
+
+Each question needs a unique `name`, `instructions`, and at least two `choices`.
+Each choice has a unique `value` within its question and a `description`. One
+request sends all questions. The result includes one answer per question, for
+example `{"answers":{"is_pear":{"choice":"yes","confidence":0.98}}}`. The
+confidence is the value returned by the service; do not compare it across
+backends directly.
+
+Missing credentials, network failures, and invalid or incomplete answers are
+tool errors. Neo does not retry, follow redirects, or fall back to the chat
+model. Requests and responses are capped at 1 MiB each, and the tool result is
+capped at 64 KiB. Each request has a 10-second timeout and stops earlier if
+the caller cancels or has an earlier deadline.
+
+Optional smoke test: with the selected provider's key exported and chat set up,
+run this synthetic example. It makes a paid request if the endpoint charges.
+
+```sh
+neo run 'Call decide with state "The fruit is a pear." and one question named is_pear. Ask whether the fruit is a pear, with choices yes (it is a pear) and no (it is not a pear). Print the tool result.'
+```
 
 ## Goal ownership
 

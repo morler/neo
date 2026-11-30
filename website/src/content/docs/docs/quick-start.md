@@ -6,7 +6,7 @@ editUrl: false
 
 Follow this once and you should reach your first chat.
 
-## 1. Choose a backend
+## 1. Choose a chat backend
 
 Neo defaults to Anthropic. Set `provider` when you want OpenAI, OpenRouter, or Google Gemini.
 
@@ -56,9 +56,9 @@ Google Gemini:
 export GOOGLE_API_KEY="..."
 ```
 
-## 3. Create `neo.yaml` only if you need a non-default provider
+## 3. Create `neo.yaml` if you need to change the defaults
 
-Anthropic users can skip this step because `provider: anthropic` is the default.
+You can skip this step if you use Anthropic and do not need any other settings.
 
 ```yaml
 provider: openai
@@ -95,6 +95,30 @@ Summarize this repository and suggest a good first change.
 
 If you built Neo locally but did not install it onto your `PATH`, run `./neo` instead.
 
+## Optional: connect a decision model
+
+The `decide` tool answers named choice questions and returns the service's
+confidence for each answer. It is off by default. Keep your existing chat
+`provider` and `model`, and add a separate section to the config Neo loads.
+For example, to use OpenRouter with `liquid/d1.2`:
+
+```yaml
+decision_model:
+  provider: openrouter
+  model: liquid/d1.2
+```
+
+Set `OPENROUTER_API_KEY` in the environment before starting Neo. Leave
+`endpoint` unset to use OpenRouter's System One endpoint. Restart Neo after
+editing the config. To test it, ask Neo: “Use `decide` to tell whether the
+fruit in ‘The fruit is a pear’ is a pear or an apple, then show the result.”
+A successful call returns `pear` and a confidence value. The request may be
+billed by your decision provider.
+
+See [decision model configuration](/docs/reference/config/#decision-models)
+and [the tool reference](/docs/reference/tools/#decision-model-tool) for other
+backends and what data the tool sends.
+
 ## Built-in skills
 
 Neo includes four named prompts that appear as slash commands and as the active
@@ -121,6 +145,8 @@ Neo's own global directory wins when both define the same name.
 |------|------|
 | `neo` | Open interactive chat mode |
 | `neo chat` | Open interactive chat mode explicitly |
+| `neo run <prompt>` | Run one prompt without saving a session |
+| `/diff` | Summarize file writes made by tools in the current chat session |
 | `neo sessions` | List saved chats |
 | `neo doctor` | Check local config, credentials, sessions, git, and workspace |
 | `neo sessions search <query>` | Search saved chat transcripts |

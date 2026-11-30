@@ -33,7 +33,9 @@ from first inspection to tested change.
 - **Your model, your choice.** Use Anthropic, OpenAI, Google Gemini, or
   OpenRouter, declare your own OpenAI-compatible endpoint, and switch providers
   or models without leaving the terminal. A switch is persisted to your config,
-  so the next launch starts where you left off.
+  so the next launch starts where you left off. Enable a separate
+  [decision model](website/src/content/docs/docs/quick-start.md#optional-connect-a-decision-model)
+  for typed judgments without changing your chat model.
 - **Sandbox-first execution.** Let the runtime contain tools, and optionally
   confirm selected interactive tool calls. Steer active work or queue the next
   instruction at any time.

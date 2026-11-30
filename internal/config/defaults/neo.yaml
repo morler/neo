@@ -47,6 +47,12 @@ model: claude-opus-5
 #     models:
 #       - id: gpt-oss-120b
 
+# Optional decision API for the main agent's decide tool. Omit to disable.
+# decision_model:
+#   provider: typesafe  # typesafe, openrouter, or openai
+#   model: jev-latest  # optional; defaults to the selected provider
+#   endpoint: https://api.typesafe.ai/v1/systemone  # optional full URL
+
 # Optional interactive confirmations. Entries match exact tool names and Bash
 # command prefixes. This is user-interface friction, not a security boundary.
 # tool_approvals:

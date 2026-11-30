@@ -14,21 +14,19 @@ contains their capabilities.
 
 ## How Neo Solves It
 
-Neo exposes a small built-in tool surface:
+The default code mode combines files, search, and commands in the `script`
+tool. Classic mode exposes `bash`, `read_file`, `grep`, `glob`, `write_file`,
+and `edit_file` as separate tools.
 
-- `read_file`: read files.
-- `grep`: search file contents with a regular expression, via ripgrep.
-- `glob`: list files by pattern, via ripgrep.
-- `bash`: run shell commands.
-- `write_file`: overwrite or create files.
-- `edit_file`: replace one exact string.
-
-Interactive chat also adds two product tools:
+Interactive chat also adds:
 
 - `workflow`: maintain the visible checklist for multi-step work.
+- `goal`: read the standing goal or report it complete or blocked.
 - `agent`: run a bounded work or read-only inspection subagent.
 
-Headless `neo run` receives only the base file, search, and shell tools.
+Headless `neo run` uses the same coding surface without those three chat
+tools. The optional [`decide` tool](../tools.md#decision-model-tool) is
+available to the main agent in both chat and headless runs.
 
 Each tool implements the same interface:
 

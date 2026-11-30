@@ -11,6 +11,14 @@ All notable changes to Neo will be documented in this file.
 
 ### Added
 
+- The optional `decide` tool sends named choice questions to a separate decision
+  model in chat or `neo run`. It supports TypeSafe and OpenRouter System One,
+  and OpenAI Decisions. It is off unless `decision_model.provider` is set (#159).
+- Custom chat providers can opt in to the `prompt_cache_key` routing hint when
+  their gateway supports it (#156).
+- Set reasoning effort per provider and model in `model_settings`. The chat
+  status line shows the active effort (#154, #155).
+
 - `/diff` summarizes this session’s `write_file` and `edit_file` writes,
   including script calls and separate subagent groups; it is not a Git diff
   (#145).

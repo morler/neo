@@ -11,6 +11,8 @@ import (
 	"sync"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/owainlewis/neo/internal/decision"
 )
 
 // Resolution paths and embedded fallback.
@@ -51,6 +53,8 @@ type Config struct {
 	Features   Features                  `yaml:"features"`
 	Compaction Compaction                `yaml:"compaction"`
 	Goals      Goals                     `yaml:"goals"`
+	// DecisionModel is separate from the backend that runs the agent.
+	DecisionModel decision.Config `yaml:"decision_model"`
 	// ToolApprovals lists optional interactive tool names and Bash prefixes.
 	ToolApprovals []string `yaml:"tool_approvals"`
 	Output        Output   `yaml:"output"`
@@ -448,6 +452,9 @@ func parseConfig(b []byte, source string) (*Config, error) {
 	}
 	if err := validateCodeMode(c.Features.CodeMode, source); err != nil {
 		return nil, err
+	}
+	if err := c.DecisionModel.Normalize(); err != nil {
+		return nil, fmt.Errorf("%s: %w", source, err)
 	}
 	if err := c.normalizeProviders(source); err != nil {
 		return nil, err

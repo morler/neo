@@ -78,6 +78,37 @@ different model gets that model's window rather than the coordinator's.
 The embedded source, including annotated provider examples, is
 [`internal/config/defaults/neo.yaml`](https://github.com/morler/neo/blob/main/internal/config/defaults/neo.yaml).
 
+## Decision models
+
+The `decide` tool is off by default. Set `decision_model.provider` in the config
+Neo loads to enable it. The decision backend is separate from the chat
+`provider` and `model`; `/provider` and `/model` do not change it. Setting an
+API key alone does not enable the tool. Restart Neo after changing these
+settings.
+
+```yaml
+decision_model:
+  provider: typesafe
+  # model: jev-latest
+  # endpoint: https://api.typesafe.ai/v1/systemone
+```
+
+| Provider | API key environment variable | Default model | Default endpoint |
+| --- | --- | --- | --- |
+| `typesafe` | `TYPESAFE_API_KEY` | `jev-latest` | `https://api.typesafe.ai/v1/systemone` |
+| `openrouter` | `OPENROUTER_API_KEY` | `typesafe/jev-1.13` | `https://openrouter.ai/api/v1/systemone` |
+| `openai` | `OPENAI_API_KEY` | `gpt-6-luna` | `https://api.openai.com/v1/decisions` |
+
+Neo reads only the selected decision provider's credential when the tool is
+called. It does not use a Codex subscription token. Set `endpoint` to a full
+HTTPS URL to override the default; Neo appends no path. HTTP is allowed only on
+loopback for local endpoints. OpenRouter uses System One, not `/api/alpha/decisions`.
+To select a model such as `liquid/d1.2`, set `provider: openrouter` and
+`model: liquid/d1.2` separately. Neo sends the model ID as written.
+
+See [the decide tool](tools.md#decision-model-tool) for data handling, result
+format, and a smoke example.
+
 ## Goals
 
 `goals.max_attempts` bounds how long `/goal` keeps going on its own. An attempt
@@ -360,7 +391,7 @@ Each feature flag is tri-state in Go: absent means use the built-in default, whi
 | `agents_file` | `true` | Load AGENTS.md into the chat system prompt. Project files are read through a rooted workspace boundary. Relative and absolute project symlinks load only when their resolved targets stay inside the workspace; escaping files are skipped with a warning. Safe project files and the explicit user-global `~/.neo/AGENTS.md` remain loaded. |
 | `skills` | `true` | Discover skills and expand $name references or /name slash invocations. |
 | `prompt_caching` | `true` | Mark the stable system prompt prefix as cacheable when the provider supports it. |
-| `script` | `true` | Register the JavaScript `script` tool: the model writes code that can call `read_file`, `grep`, `glob`, `write_file`, `edit_file`, and in code mode `run()`. Set it to `false` for a session with no code execution. In chat, `/codemode on\|off` toggles it and writes the choice here. In code mode it leaves only the coordinating tools, so `neo run` refuses to start with this setting, since a headless session has no coordinating tools and would advertise none; use `codemode: classic` or turn `script` back on for headless runs. Children follow the same setting: a code-mode `work` child has no tools without it, so the run is refused with a message naming this key, while an `inspect` child keeps its read-only set because that never depended on code execution. |
+| `script` | `true` | Register the JavaScript `script` tool: the model writes code that can call `read_file`, `grep`, `glob`, `write_file`, `edit_file`, and in code mode `run()`. Set it to `false` to remove the script tool. In chat, `/codemode on\|off` toggles it and writes the choice here. In code mode, `neo run` refuses to start if this leaves no tools. With `decide` enabled it can still run decisions, but cannot run commands or edit files through built-in tools. To retain coding tools, use `codemode: classic` or turn `script` back on. Children follow the same setting: a code-mode `work` child has no tools without it, so the run is refused with a message naming this key, while an `inspect` child keeps its read-only set because that never depended on code execution. |
 | `codemode` | `codemode` | The surface shape, read once at startup. `codemode` (default): every file and command action is written as code inside one `script` tool, which carries `run()`, `console`/`print`, and one interpreter per session; `agent`, `goal` and `workflow` stay available because they coordinate rather than act. `classic`: keep the separate `bash`, `read_file`, `write_file`, `edit_file`, `grep` and `glob` tools. Any other value is rejected at startup rather than treated as the default, so a typo cannot silently change the surface. Measured 2026-11-25 on one debugging task, five runs each: code mode finished 5/5 with 6 requests and 17,135 input tokens (median), classic 5/5 with 8 and 23,406, and tool errors were 0–2 against 1–2. #91 records the measurement and why merging read/write into one call is still rare. |
 
 Interrupting a running goal turn with `esc` or quitting with `ctrl+c` pauses the

@@ -20,6 +20,7 @@ import (
 	"github.com/owainlewis/neo/internal/agent"
 	"github.com/owainlewis/neo/internal/approval"
 	"github.com/owainlewis/neo/internal/config"
+	"github.com/owainlewis/neo/internal/decision"
 	"github.com/owainlewis/neo/internal/goal"
 	"github.com/owainlewis/neo/internal/llm"
 	"github.com/owainlewis/neo/internal/logx"
@@ -521,14 +522,17 @@ func newRegistry(cwd, root string, extra ...tools.Tool) *tools.Registry {
 // Code mode is the default: the model gets one code tool and writes what it
 // would otherwise express as a sequence of separate calls, with run() for
 // programs, a console, and one interpreter per session. The coordinating tools
-// (agent, goal, workflow) are passed in by the caller and stay either way: a
-// session that writes code still delegates, tracks a goal, and shows a checklist.
+// (agent, goal, workflow) are passed in by the caller and stay either way.
+// The optional decision tool is also available on both surfaces.
 //
 // Classic mode keeps the per-action tools for a session that wants them. The
 // script tool is still there when features.script is on, but nothing depends on
 // it, and bash names it from the place the model reads before choosing a tool.
 func registryFor(cfg *config.Config, cwd, root string, extra ...tools.Tool) *tools.Registry {
 	scripted := cfg == nil || cfg.ScriptEnabled()
+	if cfg != nil && cfg.DecisionModel.Provider != "" {
+		extra = append(extra, tools.Decide{Client: decision.NewClient(cfg.DecisionModel)})
+	}
 
 	if cfg == nil || !cfg.ClassicCodeMode() {
 		// Absolute paths are what make grep's output usable: inside one code call
@@ -897,10 +901,9 @@ func (p *countingProvider) Complete(ctx context.Context, req llm.Request) (*llm.
 // catalog would only spend prompt tokens.
 //
 // It refuses to start a session with no tools. In code mode with
-// features.script off, registryFor leaves only the coordinating tools, and
-// headless passes none, so the request would advertise nothing: the run would
-// answer normally and change no file, with no signal to the caller. Failing
-// here names both ways out instead.
+// features.script off and no decision model configured, headless would
+// advertise nothing: the run would answer normally and change no file, with
+// no signal to the caller. Failing here names how to enable the coding tools.
 func headlessAgent(ctx context.Context, cfg *config.Config, prov llm.Provider, model, agentName string, streams stdio) (*agent.Agent, string, bool) {
 	cwd, _ := os.Getwd()
 	root := workspace.Root(cwd)
