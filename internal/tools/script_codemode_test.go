@@ -1,4 +1,4 @@
-package tools_test
+package tools
 
 import (
 	"context"
@@ -7,23 +7,21 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/owainlewis/neo/internal/tools"
 )
 
 // codeModeScript builds the code-first surface: one script tool whose globals
 // include run(). It mirrors what cmd/neo's registryFor assembles, so these tests
 // cover the mode rather than a stand-in for it.
-func codeModeScript(t *testing.T, dir string) tools.Script {
+func codeModeScript(t *testing.T, dir string) Script {
 	t.Helper()
-	files := append([]tools.Tool{
-		tools.Grep{Root: dir, Absolute: true},
-		tools.Glob{Root: dir, Absolute: true},
-	}, tools.NewFileTools()...)
-	s := tools.NewScript(files)
+	files := append([]Tool{
+		Grep{Root: dir, Absolute: true},
+		Glob{Root: dir, Absolute: true},
+	}, NewFileTools()...)
+	s := NewScript(files)
 	s.CodeMode = true
 	s.CWD = dir
-	s.Session = &tools.ScriptSession{}
+	s.Session = &ScriptSession{}
 	return s
 }
 
@@ -168,13 +166,13 @@ func TestSoloWithoutSessionStartsFresh(t *testing.T) {
 // default description says nothing about run(); the model reads only this text,
 // so a missing sentence is a capability it will not use.
 func TestSoloSpecListsRunAndPersistence(t *testing.T) {
-	solo := tools.Script{CodeMode: true}.Spec().Description
+	solo := Script{CodeMode: true}.Spec().Description
 	for _, want := range []string{"run([", "globalThis"} {
 		if !strings.Contains(solo, want) {
 			t.Fatalf("solo description lacks %q", want)
 		}
 	}
-	plain := tools.Script{}.Spec().Description
+	plain := Script{}.Spec().Description
 	if strings.Contains(plain, "run([") {
 		t.Fatal("the default description offers run(), which it does not have")
 	}
@@ -485,8 +483,8 @@ func TestSoloConsoleOutputSurvivesAFailure(t *testing.T) {
 // #91 measurement read as a defect of the mode rather than of the counter.
 func TestSoloFailingProgramIsNotAToolError(t *testing.T) {
 	s := codeModeScript(t, t.TempDir())
-	var results []tools.SubCall
-	ctx := tools.WithSubCallSink(context.Background(), func(sub tools.SubCall) {
+	var results []SubCall
+	ctx := WithSubCallSink(context.Background(), func(sub SubCall) {
 		if sub.Done {
 			results = append(results, sub)
 		}
@@ -513,8 +511,8 @@ func TestSoloFailingProgramIsNotAToolError(t *testing.T) {
 // cannot run at all, that is a failure of the call, not a result to branch on.
 func TestSoloUnstartableProgramIsAnError(t *testing.T) {
 	s := codeModeScript(t, t.TempDir())
-	var results []tools.SubCall
-	ctx := tools.WithSubCallSink(context.Background(), func(sub tools.SubCall) {
+	var results []SubCall
+	ctx := WithSubCallSink(context.Background(), func(sub SubCall) {
 		if sub.Done {
 			results = append(results, sub)
 		}
@@ -568,15 +566,15 @@ func TestBareStringKeepsTheObjectFormWorking(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, solo := range []bool{true, false} {
-		var s tools.Script
+		var s Script
 		if solo {
 			s = codeModeScript(t, dir)
 		} else {
-			files := append([]tools.Tool{
-				tools.Grep{Root: dir},
-				tools.Glob{Root: dir},
-			}, tools.NewFileTools()...)
-			s = tools.NewScript(files)
+			files := append([]Tool{
+				Grep{Root: dir},
+				Glob{Root: dir},
+			}, NewFileTools()...)
+			s = NewScript(files)
 		}
 		fromObject, err := s.Run(context.Background(), map[string]any{"source": `tools.glob({pattern: "*"})`})
 		if err != nil {

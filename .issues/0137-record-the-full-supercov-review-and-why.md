@@ -5,8 +5,11 @@ status: open
 priority: low
 labels:
     - docs
+relations:
+    related-to:
+        - 158
 created: "2026-11-28"
-updated: "2026-11-28"
+updated: "2026-11-30"
 ---
 
 ## 背景

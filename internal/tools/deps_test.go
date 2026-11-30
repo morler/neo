@@ -1,4 +1,4 @@
-package tools_test
+package tools
 
 import (
 	"os/exec"

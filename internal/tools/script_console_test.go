@@ -1,24 +1,22 @@
-package tools_test
+package tools
 
 import (
 	"context"
 	"strings"
 	"testing"
-
-	"github.com/owainlewis/neo/internal/tools"
 )
 
 // defaultScript is the default surface: script on, no solo mode, no session.
 // These tests cover the mode #91 left behind, where console was added only to
 // the single-tool namespace.
-func defaultScript(t *testing.T) tools.Script {
+func defaultScript(t *testing.T) Script {
 	t.Helper()
 	dir := t.TempDir()
-	files := append([]tools.Tool{
-		tools.Grep{Root: dir},
-		tools.Glob{Root: dir},
-	}, tools.NewFileTools()...)
-	return tools.NewScript(files)
+	files := append([]Tool{
+		Grep{Root: dir},
+		Glob{Root: dir},
+	}, NewFileTools()...)
+	return NewScript(files)
 }
 
 // TestDefaultModeConsoleLogReachesTheResult is the defect itself: a default

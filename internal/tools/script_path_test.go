@@ -1,4 +1,4 @@
-package tools_test
+package tools
 
 import (
 	"context"
@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/owainlewis/neo/internal/tools"
 )
 
 // TestRelativePathsResolveAgainstTheScriptDirectory covers #95: the file tools
@@ -70,11 +68,11 @@ func TestNoScriptDirectoryKeepsProcessRelativePaths(t *testing.T) {
 	if err := os.WriteFile(path, []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	files := append([]tools.Tool{
-		tools.Grep{Root: dir},
-		tools.Glob{Root: dir},
-	}, tools.NewFileTools()...)
-	s := tools.NewScript(files)
+	files := append([]Tool{
+		Grep{Root: dir},
+		Glob{Root: dir},
+	}, NewFileTools()...)
+	s := NewScript(files)
 
 	// An absolute path still works, and a relative one is left exactly as given.
 	out, err := s.Run(context.Background(), map[string]any{

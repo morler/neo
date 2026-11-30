@@ -1,4 +1,4 @@
-package tools_test
+package tools
 
 import (
 	"context"
@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/owainlewis/neo/internal/approval"
-	"github.com/owainlewis/neo/internal/tools"
 )
 
 // TestScriptWriteRequiresApproval is the bypass check: a rule naming write_file
@@ -19,9 +18,9 @@ func TestScriptWriteRequiresApproval(t *testing.T) {
 	matcher := approval.New([]string{"write_file"})
 
 	asked := 0
-	gate := &tools.ApprovalGate{
+	gate := &ApprovalGate{
 		Requires: matcher.Requires,
-		Approve: func(_ context.Context, req tools.ApprovalRequest) (bool, error) {
+		Approve: func(_ context.Context, req ApprovalRequest) (bool, error) {
 			asked++
 			if req.Parent != "script" {
 				t.Errorf("approval parent = %q, want script", req.Parent)
@@ -29,8 +28,8 @@ func TestScriptWriteRequiresApproval(t *testing.T) {
 			return false, nil
 		},
 	}
-	s := tools.Script{Write: tools.WriteFile{}}
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	s := Script{Write: WriteFile{}}
+	ctx := WithApprovalGate(context.Background(), gate)
 
 	source := `tools.write_file({path: "` + path + `", content: "x"})`
 	if _, err := s.Run(ctx, map[string]any{"source": source}); err == nil {
@@ -50,12 +49,12 @@ func TestScriptWriteAfterApprovalLands(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "out.txt")
 	matcher := approval.New([]string{"write_file"})
-	gate := &tools.ApprovalGate{
+	gate := &ApprovalGate{
 		Requires: matcher.Requires,
-		Approve:  func(context.Context, tools.ApprovalRequest) (bool, error) { return true, nil },
+		Approve:  func(context.Context, ApprovalRequest) (bool, error) { return true, nil },
 	}
-	s := tools.Script{Write: tools.WriteFile{}}
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	s := Script{Write: WriteFile{}}
+	ctx := WithApprovalGate(context.Background(), gate)
 
 	source := `tools.write_file({path: "` + path + `", content: "written"})`
 	if _, err := s.Run(ctx, map[string]any{"source": source}); err != nil {
@@ -76,9 +75,9 @@ func TestScriptWriteWithoutApproverDoesNotWrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "out.txt")
 	matcher := approval.New([]string{"write_file"})
-	gate := &tools.ApprovalGate{Requires: matcher.Requires} // no approver
-	s := tools.Script{Write: tools.WriteFile{}}
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	gate := &ApprovalGate{Requires: matcher.Requires} // no approver
+	s := Script{Write: WriteFile{}}
+	ctx := WithApprovalGate(context.Background(), gate)
 
 	source := `tools.write_file({path: "` + path + `", content: "x"})`
 	_, err := s.Run(ctx, map[string]any{"source": source})
@@ -102,15 +101,15 @@ func TestScriptApprovalAndExecutionShareOneArgumentCopy(t *testing.T) {
 	otherPath := filepath.Join(dir, "other.txt")
 
 	var seen string
-	gate := &tools.ApprovalGate{
+	gate := &ApprovalGate{
 		Requires: func(string, map[string]any) bool { return true },
-		Approve: func(_ context.Context, req tools.ApprovalRequest) (bool, error) {
+		Approve: func(_ context.Context, req ApprovalRequest) (bool, error) {
 			seen, _ = req.Args["path"].(string)
 			return true, nil
 		},
 	}
-	s := tools.Script{Write: tools.WriteFile{}}
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	s := Script{Write: WriteFile{}}
+	ctx := WithApprovalGate(context.Background(), gate)
 
 	// The script hands its object to the tool, then mutates it. The tool already
 	// received a Go copy, so the mutation must not reach the file it writes.
@@ -182,7 +181,7 @@ func TestScriptEditFailureReachesTheScript(t *testing.T) {
 	if err := os.WriteFile(path, []byte("original\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := tools.Script{Edit: tools.EditFile{}}
+	s := Script{Edit: EditFile{}}
 	source := `var message = "none";
 try { tools.edit_file({path: "` + path + `", old_string: "missing", new_string: "x"}) }
 catch (e) { message = "caught" }
@@ -196,13 +195,13 @@ message`
 	}
 }
 
-func writeScriptForNames(t *testing.T) tools.Script {
+func writeScriptForNames(t *testing.T) Script {
 	t.Helper()
-	return tools.Script{
-		Read:  tools.ReadFile{},
-		Grep:  tools.Grep{Root: t.TempDir()},
-		Glob:  tools.Glob{Root: t.TempDir()},
-		Write: tools.WriteFile{},
-		Edit:  tools.EditFile{},
+	return Script{
+		Read:  ReadFile{},
+		Grep:  Grep{Root: t.TempDir()},
+		Glob:  Glob{Root: t.TempDir()},
+		Write: WriteFile{},
+		Edit:  EditFile{},
 	}
 }

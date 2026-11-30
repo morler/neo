@@ -1,12 +1,10 @@
-package tools_test
+package tools
 
 import (
 	"context"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/owainlewis/neo/internal/tools"
 )
 
 // TestScriptStopsAtItsDeadline covers the failure the tool cannot otherwise
@@ -61,8 +59,8 @@ func TestScriptTruncatesLargeOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) > tools.MaxOutputBytes {
-		t.Fatalf("output is %d bytes, want at most %d", len(out), tools.MaxOutputBytes)
+	if len(out) > MaxOutputBytes {
+		t.Fatalf("output is %d bytes, want at most %d", len(out), MaxOutputBytes)
 	}
 	for _, want := range []string{"[tool output truncated:", "original 2097152 bytes"} {
 		if !strings.Contains(out, want) {
@@ -122,10 +120,10 @@ func TestScriptStaysUsableAfterAnInterrupt(t *testing.T) {
 // TestScriptDefaultsAreNonZero guards the one mistake that would remove every
 // limit at once: leaving the defaults unset.
 func TestScriptDefaultsAreNonZero(t *testing.T) {
-	if tools.DefaultScriptTimeout <= 0 {
-		t.Fatalf("DefaultScriptTimeout = %v", tools.DefaultScriptTimeout)
+	if DefaultScriptTimeout <= 0 {
+		t.Fatalf("DefaultScriptTimeout = %v", DefaultScriptTimeout)
 	}
-	if tools.DefaultScriptMemoryLimit <= 0 {
-		t.Fatalf("DefaultScriptMemoryLimit = %d", tools.DefaultScriptMemoryLimit)
+	if DefaultScriptMemoryLimit <= 0 {
+		t.Fatalf("DefaultScriptMemoryLimit = %d", DefaultScriptMemoryLimit)
 	}
 }

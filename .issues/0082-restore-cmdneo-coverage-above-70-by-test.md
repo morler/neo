@@ -6,8 +6,11 @@ priority: medium
 labels:
     - test
     - cli
+relations:
+    related-to:
+        - 158
 created: "2026-11-25"
-updated: "2026-11-25"
+updated: "2026-11-30"
 closed: "2026-11-25"
 ---
 

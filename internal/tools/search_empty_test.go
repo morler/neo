@@ -1,10 +1,8 @@
-package tools_test
+package tools
 
 import (
 	"context"
 	"testing"
-
-	"github.com/owainlewis/neo/internal/tools"
 )
 
 // TestGrepOnADirectoryWithNoFilesSaysNoMatches covers a measured failure. With
@@ -18,7 +16,7 @@ func TestGrepOnADirectoryWithNoFilesSaysNoMatches(t *testing.T) {
 		{"pattern": "anything"},
 		{"pattern": "anything", "path": "."},
 	} {
-		out, err := (tools.Grep{Root: dir}).Run(context.Background(), form)
+		out, err := (Grep{Root: dir}).Run(context.Background(), form)
 		if err != nil {
 			t.Fatalf("%v failed: %v", form, err)
 		}
@@ -31,7 +29,7 @@ func TestGrepOnADirectoryWithNoFilesSaysNoMatches(t *testing.T) {
 // TestGlobOnADirectoryWithNoFilesSaysNoMatches is the same rule for glob, which
 // already behaved this way; the test keeps the two from diverging.
 func TestGlobOnADirectoryWithNoFilesSaysNoMatches(t *testing.T) {
-	out, err := (tools.Glob{Root: t.TempDir()}).Run(context.Background(), map[string]any{"pattern": "*"})
+	out, err := (Glob{Root: t.TempDir()}).Run(context.Background(), map[string]any{"pattern": "*"})
 	if err != nil {
 		t.Fatalf("glob failed: %v", err)
 	}
@@ -46,7 +44,7 @@ func TestGrepStillReportsRealErrors(t *testing.T) {
 	dir := t.TempDir()
 	// An invalid regexp makes ripgrep exit 2 with a message that is not the
 	// "no files" explanation.
-	if _, err := (tools.Grep{Root: dir}).Run(context.Background(), map[string]any{"pattern": "["}); err == nil {
+	if _, err := (Grep{Root: dir}).Run(context.Background(), map[string]any{"pattern": "["}); err == nil {
 		t.Fatal("an invalid pattern was reported as no matches")
 	}
 }

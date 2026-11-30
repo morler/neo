@@ -1,4 +1,4 @@
-package tools_test
+package tools
 
 import (
 	"context"
@@ -8,19 +8,18 @@ import (
 	"testing"
 
 	"github.com/owainlewis/neo/internal/approval"
-	"github.com/owainlewis/neo/internal/tools"
 )
 
 // gateFor builds the same match-and-approve pair cmd/neo wires up, so the test
 // exercises the real matcher rather than a stand-in that could agree with a
 // broken implementation.
-func gateFor(t *testing.T, rules []string, answer bool) (*tools.ApprovalGate, *int) {
+func gateFor(t *testing.T, rules []string, answer bool) (*ApprovalGate, *int) {
 	t.Helper()
 	matcher := approval.New(rules)
 	calls := new(int)
-	return &tools.ApprovalGate{
+	return &ApprovalGate{
 		Requires: matcher.Requires,
-		Approve: func(context.Context, tools.ApprovalRequest) (bool, error) {
+		Approve: func(context.Context, ApprovalRequest) (bool, error) {
 			*calls++
 			return answer, nil
 		},
@@ -32,9 +31,9 @@ func gateFor(t *testing.T, rules []string, answer bool) (*tools.ApprovalGate, *i
 // called script.
 func TestScriptSubCallConsultsTheApprovalGate(t *testing.T) {
 	gate, approvals := gateFor(t, []string{"grep"}, true)
-	s := tools.Script{Grep: tools.Grep{Root: dirWithMatch(t)}}
+	s := Script{Grep: Grep{Root: dirWithMatch(t)}}
 
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	ctx := WithApprovalGate(context.Background(), gate)
 	_, err := s.Run(ctx, map[string]any{"source": `tools.grep({pattern: "x"})`})
 	if err != nil {
 		t.Fatalf("approved call failed: %v", err)
@@ -48,9 +47,9 @@ func TestScriptSubCallConsultsTheApprovalGate(t *testing.T) {
 // just the result.
 func TestScriptSubCallRefusalStopsTheTool(t *testing.T) {
 	gate, approvals := gateFor(t, []string{"grep"}, false)
-	s := tools.Script{Grep: tools.Grep{Root: dirWithMatch(t)}}
+	s := Script{Grep: Grep{Root: dirWithMatch(t)}}
 
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	ctx := WithApprovalGate(context.Background(), gate)
 	_, err := s.Run(ctx, map[string]any{"source": `tools.grep({pattern: "x"})`})
 	if err == nil {
 		t.Fatal("expected the refusal to surface")
@@ -68,10 +67,10 @@ func TestScriptSubCallRefusalStopsTheTool(t *testing.T) {
 // unapproved, and it must use the same wording the top-level path uses.
 func TestScriptSubCallWithoutApproverFailsClosed(t *testing.T) {
 	matcher := approval.New([]string{"grep"})
-	gate := &tools.ApprovalGate{Requires: matcher.Requires} // no Approve
-	s := tools.Script{Grep: tools.Grep{Root: dirWithMatch(t)}}
+	gate := &ApprovalGate{Requires: matcher.Requires} // no Approve
+	s := Script{Grep: Grep{Root: dirWithMatch(t)}}
 
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	ctx := WithApprovalGate(context.Background(), gate)
 	_, err := s.Run(ctx, map[string]any{"source": `tools.grep({pattern: "x"})`})
 	if err == nil {
 		t.Fatal("expected the call to fail without an approver")
@@ -85,10 +84,10 @@ func TestScriptSubCallWithoutApproverFailsClosed(t *testing.T) {
 // blanket prompt: a rule for grep must not ask about read_file.
 func TestScriptUnmatchedToolRunsWithoutApproval(t *testing.T) {
 	gate, approvals := gateFor(t, []string{"grep"}, false)
-	s := tools.Script{Read: tools.ReadFile{}}
+	s := Script{Read: ReadFile{}}
 
 	path := writeSample(t)
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	ctx := WithApprovalGate(context.Background(), gate)
 	if _, err := s.Run(ctx, map[string]any{"source": `tools.read_file({path: "` + path + `"})`}); err != nil {
 		t.Fatalf("read_file should not need approval: %v", err)
 	}
@@ -103,9 +102,9 @@ func TestScriptUnmatchedToolRunsWithoutApproval(t *testing.T) {
 func TestScriptApprovalsAreSerial(t *testing.T) {
 	var mu sync.Mutex
 	active, peak := 0, 0
-	gate := &tools.ApprovalGate{
+	gate := &ApprovalGate{
 		Requires: func(string, map[string]any) bool { return true },
-		Approve: func(context.Context, tools.ApprovalRequest) (bool, error) {
+		Approve: func(context.Context, ApprovalRequest) (bool, error) {
 			mu.Lock()
 			active++
 			if active > peak {
@@ -118,9 +117,9 @@ func TestScriptApprovalsAreSerial(t *testing.T) {
 			return true, nil
 		},
 	}
-	s := tools.Script{Read: tools.ReadFile{}}
+	s := Script{Read: ReadFile{}}
 	path := writeSample(t)
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	ctx := WithApprovalGate(context.Background(), gate)
 	source := `tools.read_file({path: "` + path + `"});tools.read_file({path: "` + path + `"});"ok"`
 
 	if _, err := s.Run(ctx, map[string]any{"source": source}); err != nil {
@@ -135,15 +134,15 @@ func TestScriptApprovalsAreSerial(t *testing.T) {
 // call does not end the script, and the next call is a fresh decision.
 func TestScriptCanCatchARefusalAndTryAnotherTool(t *testing.T) {
 	var asked []string
-	gate := &tools.ApprovalGate{
+	gate := &ApprovalGate{
 		Requires: func(tool string, _ map[string]any) bool { return tool == "grep" },
-		Approve: func(_ context.Context, req tools.ApprovalRequest) (bool, error) {
+		Approve: func(_ context.Context, req ApprovalRequest) (bool, error) {
 			asked = append(asked, req.ToolName)
 			return false, nil
 		},
 	}
-	s := tools.Script{Grep: tools.Grep{Root: t.TempDir()}, Glob: tools.Glob{Root: t.TempDir()}}
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	s := Script{Grep: Grep{Root: t.TempDir()}, Glob: Glob{Root: t.TempDir()}}
+	ctx := WithApprovalGate(context.Background(), gate)
 
 	source := `var refused = false;
 try { tools.grep({pattern: "x"}) } catch (e) { refused = true }
@@ -166,17 +165,17 @@ typeof tools.glob`
 // own argument object after approval cannot change what executes.
 func TestScriptApprovalSeesFrozenArguments(t *testing.T) {
 	var approved map[string]any
-	gate := &tools.ApprovalGate{
+	gate := &ApprovalGate{
 		Requires: func(string, map[string]any) bool { return true },
-		Approve: func(_ context.Context, req tools.ApprovalRequest) (bool, error) {
+		Approve: func(_ context.Context, req ApprovalRequest) (bool, error) {
 			// Keep a copy: the point is what the tool later runs with.
 			approved = map[string]any{"path": req.Args["path"]}
 			return true, nil
 		},
 	}
-	s := tools.Script{Read: tools.ReadFile{}}
+	s := Script{Read: ReadFile{}}
 	path := writeSample(t)
-	ctx := tools.WithApprovalGate(context.Background(), gate)
+	ctx := WithApprovalGate(context.Background(), gate)
 
 	source := `var arg = {path: "` + path + `"};
 var p = arg;

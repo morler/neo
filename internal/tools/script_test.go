@@ -1,4 +1,4 @@
-package tools_test
+package tools
 
 import (
 	"context"
@@ -7,11 +7,9 @@ import (
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/owainlewis/neo/internal/tools"
 )
 
-func newScript(t *testing.T) (tools.Script, string) {
+func newScript(t *testing.T) (Script, string) {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sample.txt")
@@ -20,10 +18,10 @@ func newScript(t *testing.T) (tools.Script, string) {
 	}
 	// The zero ReadFile tracks no prior reads, which is what a script needs:
 	// it must not satisfy the coordinator's stale-edit guard by reading.
-	return tools.Script{Read: tools.ReadFile{}}, path
+	return Script{Read: ReadFile{}}, path
 }
 
-func runScript(t *testing.T, s tools.Script, source string) (string, error) {
+func runScript(t *testing.T, s Script, source string) (string, error) {
 	t.Helper()
 	return s.Run(context.Background(), map[string]any{"source": source})
 }
@@ -52,7 +50,7 @@ func TestScriptRawReadFeedsEditFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("alpha\nTODO: fix me\nomega\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := tools.Script{Read: tools.ReadFile{}, Edit: tools.EditFile{}}
+	s := Script{Read: ReadFile{}, Edit: EditFile{}}
 	src := `const raw = tools.read_file({path: "` + path + `", raw: true});
 const line = raw.split("\n").find((l) => l.startsWith("TODO:"));
 tools.edit_file({path: "` + path + `", old_string: line, new_string: "DONE: fixed"});
@@ -78,7 +76,7 @@ func TestScriptGutterReadStillFailsEditFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("alpha\nTODO: fix me\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := tools.Script{Read: tools.ReadFile{}, Edit: tools.EditFile{}}
+	s := Script{Read: ReadFile{}, Edit: EditFile{}}
 	src := `const text = tools.read_file({path: "` + path + `"});
 tools.edit_file({path: "` + path + `", old_string: text, new_string: "x"});
 "done"`
@@ -249,7 +247,7 @@ func TestScriptHostToolNamesMatchGlobals(t *testing.T) {
 		t.Fatal(err)
 	}
 	exposed := strings.Split(out, ",")
-	names := append([]string(nil), tools.ScriptHostToolNames()...)
+	names := append([]string(nil), ScriptHostToolNames()...)
 	sort.Strings(names)
 	sort.Strings(exposed)
 	if strings.Join(names, ",") != strings.Join(exposed, ",") {
@@ -269,7 +267,7 @@ func TestScriptSpecMatchesGlobals(t *testing.T) {
 	}
 	actual := strings.Split(out, ",")
 
-	description := tools.Script{}.Spec().Description
+	description := Script{}.Spec().Description
 	var documented []string
 	for _, field := range strings.Fields(description) {
 		if name, ok := strings.CutPrefix(field, "tools."); ok {
@@ -287,7 +285,7 @@ func TestScriptSpecMatchesGlobals(t *testing.T) {
 // cannot infer: grep and glob return text lines, not arrays, so a script that
 // calls .filter on the result would fail for a reason the text could prevent.
 func TestScriptDescriptionStatesTheReturnShapes(t *testing.T) {
-	description := tools.Script{}.Spec().Description
+	description := Script{}.Spec().Description
 	for _, want := range []string{"path:line:text", "All return strings", "No bash", "no import"} {
 		if !strings.Contains(description, want) {
 			t.Fatalf("description lacks %q", want)
@@ -344,9 +342,9 @@ func TestScriptEditHintNamesTheLineNumberGutter(t *testing.T) {
 	if err := os.WriteFile(path, []byte("alpha\nbeta\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := tools.NewScript([]tools.Tool{
-		tools.ReadFile{}, tools.EditFile{}, tools.WriteFile{},
-		tools.Grep{Root: dir}, tools.Glob{Root: dir},
+	s := NewScript([]Tool{
+		ReadFile{}, EditFile{}, WriteFile{},
+		Grep{Root: dir}, Glob{Root: dir},
 	})
 	source := `const raw = tools.read_file({path: "` + path + `"});
 const line = raw.split("\n")[0];
@@ -366,10 +364,10 @@ tools.edit_file({path: "` + path + `", old_string: line, new_string: "ALPHA"})`
 // consumer). The prompt now says where a script belongs instead of making it
 // parallel, and this test fails if that changes by accident.
 func TestScriptStaysASerialBarrier(t *testing.T) {
-	if (tools.Script{}).ParallelSafe(nil) {
+	if (Script{}).ParallelSafe(nil) {
 		t.Fatal("script must stay serial; a parallel script needs a runtime pool")
 	}
-	if (tools.Script{}).ParallelSafe(map[string]any{"source": "1"}) {
+	if (Script{}).ParallelSafe(map[string]any{"source": "1"}) {
 		t.Fatal("script must stay serial whatever it is asked to run")
 	}
 }

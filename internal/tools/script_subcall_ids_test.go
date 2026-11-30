@@ -1,10 +1,8 @@
-package tools_test
+package tools
 
 import (
 	"context"
 	"testing"
-
-	"github.com/owainlewis/neo/internal/tools"
 )
 
 // Sub-call IDs key the UI's rows, so they must be unique across the whole
@@ -16,11 +14,11 @@ func TestCodeModeSubCallIDsAreUniqueAcrossToolsAndRun(t *testing.T) {
 	dir := t.TempDir()
 	s := codeModeScript(t, dir)
 
-	var events []tools.SubCall
-	ctx := tools.WithSubCallSink(context.Background(), func(call tools.SubCall) {
+	var events []SubCall
+	ctx := WithSubCallSink(context.Background(), func(call SubCall) {
 		events = append(events, call)
 	})
-	ctx = tools.WithCallMetadata(ctx, tools.CallMetadata{ToolUseID: "call_script"})
+	ctx = WithCallMetadata(ctx, CallMetadata{ToolUseID: "call_script"})
 
 	// A program that cannot start is a real sub-call failure (a non-zero exit is
 	// data, not an error), so it is the one that must not land on the glob row.
@@ -58,11 +56,11 @@ func TestRunSubCallReportsStartAndCompletion(t *testing.T) {
 	dir := t.TempDir()
 	s := codeModeScript(t, dir)
 
-	var events []tools.SubCall
-	ctx := tools.WithSubCallSink(context.Background(), func(call tools.SubCall) {
+	var events []SubCall
+	ctx := WithSubCallSink(context.Background(), func(call SubCall) {
 		events = append(events, call)
 	})
-	ctx = tools.WithCallMetadata(ctx, tools.CallMetadata{ToolUseID: "call_script"})
+	ctx = WithCallMetadata(ctx, CallMetadata{ToolUseID: "call_script"})
 
 	source := "run(['echo', 'hi'])"
 	if _, err := s.Run(ctx, map[string]any{"source": source}); err != nil {
