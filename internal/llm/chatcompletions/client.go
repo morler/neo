@@ -5,6 +5,7 @@ package chatcompletions
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -28,6 +29,8 @@ type Client struct {
 	HTTP         *http.Client
 	MaxRetries   int
 	BaseDelay    time.Duration
+	// SendPromptCacheKey opts this endpoint in to the OpenAI routing hint.
+	SendPromptCacheKey bool
 	// CredentialHint is attached to 401/403 failures so the advice names the
 	// variable this endpoint actually reads. Empty falls back to the built-in
 	// per-provider hints.
@@ -42,6 +45,9 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (*llm.Response, 
 		model = c.DefaultModel
 	}
 	apiReq := BuildRequest(req, model)
+	if c.SendPromptCacheKey {
+		apiReq.PromptCacheKey = promptCacheKey(req.SystemBlocks)
+	}
 	body, err := json.Marshal(apiReq)
 	if err != nil {
 		return nil, err
@@ -57,6 +63,7 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (*llm.Response, 
 		"messages", len(apiReq.Messages),
 		"tools", len(apiReq.Tools),
 		"reasoning_effort", apiReq.ReasoningEffort,
+		"prompt_cache_key", apiReq.PromptCacheKey,
 		"payload", logx.PayloadValue(string(body)),
 	)
 
@@ -124,6 +131,7 @@ type Request struct {
 	// reject the field entirely — so an unknown value is sent anyway and the
 	// server's error is what surfaces to the user.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	PromptCacheKey  string `json:"prompt_cache_key,omitempty"`
 }
 
 func reasoningEffort(effort string) string {
@@ -203,6 +211,16 @@ func BuildRequest(req llm.Request, model string) Request {
 		out.ToolChoice = "auto"
 	}
 	return out
+}
+
+// The leading cacheable block is stable across turns. Use its digest rather
+// than sending prompt text or a user/session identifier in the routing hint.
+func promptCacheKey(blocks []llm.SystemBlock) string {
+	if len(blocks) == 0 || !blocks[0].Cache || blocks[0].Text == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(blocks[0].Text))
+	return fmt.Sprintf("neo-%x", sum[:16])
 }
 
 func systemText(req llm.Request) string {

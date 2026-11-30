@@ -29,6 +29,21 @@ signal keeps them from drifting apart. Other providers do not place a
 conversation breakpoint; nor do subagents or the compactor, which call
 `Complete` with a plain `System` string and no blocks.
 
+## Chat Completions Routing Hint
+
+For an OpenAI-compatible gateway that accepts the [OpenAI prompt cache
+key](https://developers.openai.com/api/docs/guides/prompt-caching), set
+`providers.<name>.prompt_cache_key: true`. When `features.prompt_caching`
+marks the leading system block as cacheable, Neo sends a top-level string
+`prompt_cache_key` on chat and `neo run` requests to that gateway. The key
+is derived from the stable system block; later system blocks and appended
+messages do not change it. The field is omitted by default and on requests
+without a marked prefix, such as compaction and subagent requests.
+
+The key is a routing hint, not an explicit cache breakpoint or a guarantee of
+a hit. Neo does not send `cache_control` on this path. A gateway can ignore or
+reject the hint. This option does not change usage accounting.
+
 ## Token Accounting
 
 `llm.Usage` partitions the prompt across `InputTokens`, `CacheCreationTokens`,

@@ -514,10 +514,11 @@ func restoreChatBackend(cfg *config.Config, ag *agent.Agent, runner *subagent.Ag
 // forgotten on one of the two paths.
 func customSpec(name string, p config.CustomProvider) custom.Spec {
 	return custom.Spec{
-		Name:         name,
-		Endpoint:     p.Endpoint,
-		APIKeyEnv:    p.APIKeyEnv,
-		DefaultModel: p.DefaultModel,
+		Name:           name,
+		Endpoint:       p.Endpoint,
+		APIKeyEnv:      p.APIKeyEnv,
+		DefaultModel:   p.DefaultModel,
+		PromptCacheKey: p.PromptCacheKey,
 	}
 }
 

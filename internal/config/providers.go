@@ -30,6 +30,8 @@ type CustomProvider struct {
 	// APIKeyEnv names the environment variable holding the API key. Empty
 	// means Neo sends no Authorization header.
 	APIKeyEnv string `yaml:"api_key_env"`
+	// PromptCacheKey enables the optional OpenAI prompt cache routing hint.
+	PromptCacheKey bool `yaml:"prompt_cache_key"`
 	// DefaultModel is used when neither `model` nor a saved session supplies
 	// one.
 	DefaultModel string `yaml:"default_model"`

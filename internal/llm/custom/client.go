@@ -28,6 +28,8 @@ type Spec struct {
 	// means the endpoint is unauthenticated and no Authorization header is
 	// sent.
 	APIKeyEnv string
+	// PromptCacheKey enables the optional OpenAI prompt cache routing hint.
+	PromptCacheKey bool
 	// DefaultModel is used when the session supplies no model.
 	DefaultModel string
 }
@@ -51,14 +53,15 @@ func New(spec Spec) (*chatcompletions.Client, error) {
 		return nil, err
 	}
 	return &chatcompletions.Client{
-		ProviderName:   name,
-		APIKey:         key,
-		Endpoint:       endpoint,
-		DefaultModel:   strings.TrimSpace(spec.DefaultModel),
-		HTTP:           retry.NewHTTPClient(),
-		MaxRetries:     4,
-		BaseDelay:      500 * time.Millisecond,
-		CredentialHint: credentialHint(spec.APIKeyEnv, name),
+		ProviderName:       name,
+		APIKey:             key,
+		Endpoint:           endpoint,
+		DefaultModel:       strings.TrimSpace(spec.DefaultModel),
+		SendPromptCacheKey: spec.PromptCacheKey,
+		HTTP:               retry.NewHTTPClient(),
+		MaxRetries:         4,
+		BaseDelay:          500 * time.Millisecond,
+		CredentialHint:     credentialHint(spec.APIKeyEnv, name),
 	}, nil
 }
 

@@ -161,6 +161,7 @@ providers:
 | `default_model` | no | Used when `model` is unset and the session records none. |
 | `models` | no | Static list for the `/model` picker. It is the immediate fallback: opening `/model` also fetches `GET <endpoint>/models` for the live catalogue, and those ids replace the static entries (matching ids keep the configured name and description). A failed fetch keeps the static list and shows the error in the picker. Each entry may also carry `context_window_tokens`, which overrides the global compaction window for that model; an id from the live catalogue that is not declared here falls back to the global key. |
 | `api` | no | Wire protocol. Only `openai_compatible` exists, and it is the default. |
+| `prompt_cache_key` | no | Set to `true` only for a gateway that accepts the OpenAI `prompt_cache_key` request field. Off by default. Requires `features.prompt_caching` and a marked system prefix. See [Prompt Caching](prompt-caching.md#chat-completions-routing-hint). |
 
 Resolution order is fixed: the four built-in names always win, then `providers`
 entries are matched by name. A `providers` key that reuses a built-in name is

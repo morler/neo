@@ -295,6 +295,77 @@ func TestCustomProviderEndToEnd_TextTurn(t *testing.T) {
 	_ = dir
 }
 
+func TestCustomProviderEndToEnd_PromptCacheKey(t *testing.T) {
+	for _, tc := range []struct {
+		name, config string
+		wantKey      bool
+	}{
+		{"enabled", "    prompt_cache_key: true\n", true},
+		{"not configured", "", false},
+		{"prompt caching off", "    prompt_cache_key: true\nfeatures:\n  prompt_caching: false\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := &customBackend{respond: func(int) (int, string) { return textResponse("ok") }}
+			server := backend.start(t)
+			t.Chdir(t.TempDir())
+			t.Setenv("HOME", t.TempDir())
+			body := "provider: local\nmodel: test\nproviders:\n  local:\n    endpoint: " + server.URL + "\n" + tc.config
+			if err := os.WriteFile("neo.yaml", []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			prov, err := newProvider(cfg, cfg.Provider)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ag, _, ok := headlessAgent(t.Context(), cfg, prov, cfg.Model, "", stdio{err: os.Stderr})
+			if !ok {
+				t.Fatal("could not build the agent")
+			}
+			for _, prompt := range []string{"first turn", "second turn"} {
+				if _, err := ag.Send(t.Context(), prompt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Compaction and other plain-system requests do not have a cache marker.
+			if _, err := prov.Complete(t.Context(), llm.Request{System: "plain instructions", Messages: []llm.Message{
+				{Role: llm.RoleUser, Content: []llm.ContentBlock{{Type: "text", Text: "summary"}}},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			requests := backend.recorded(t)
+			if len(requests) != 3 {
+				t.Fatalf("got %d requests, want 3", len(requests))
+			}
+			var firstKey string
+			for i, req := range requests {
+				if req.Path != "/chat/completions" {
+					t.Fatalf("request %d used path %q", i, req.Path)
+				}
+				value, present := req.Raw["prompt_cache_key"]
+				if !tc.wantKey || i == 2 {
+					if present {
+						t.Fatalf("request %d unexpectedly sent prompt_cache_key: %v", i, value)
+					}
+					continue
+				}
+				key, ok := value.(string)
+				if !ok || !strings.HasPrefix(key, "neo-") || len(key) != 36 {
+					t.Fatalf("request %d sent an invalid prompt_cache_key: %v", i, value)
+				}
+				if i == 0 {
+					firstKey = key
+				} else if key != firstKey {
+					t.Fatalf("appending messages changed the cache key: %q -> %q", firstKey, key)
+				}
+			}
+		})
+	}
+}
+
 func TestCustomProviderEndToEnd_ToolCallRoundTrip(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "note.txt")
 	if err := os.WriteFile(target, []byte("file contents"), 0o644); err != nil {

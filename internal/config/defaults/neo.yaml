@@ -36,6 +36,7 @@ model: claude-opus-5
 #                                          # is appended when omitted
 #     api_key_env: LOCAL_LLM_API_KEY  # optional; omit to send no Authorization
 #     default_model: qwen3-coder      # optional; used when `model` is unset
+#     prompt_cache_key: false         # enable only if the gateway accepts this hint
 #     models:                         # optional; /model fallback + display names
 #       - id: qwen3-coder
 #         name: Qwen3 Coder
