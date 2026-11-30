@@ -1,13 +1,14 @@
 ---
 id: 163
 title: Support choice, noul, and score in Neo decision tools
-status: open
+status: closed
 priority: medium
 labels:
     - feature
     - tools
 created: "2026-12-01"
 updated: "2026-12-01"
+closed: "2026-12-01"
 ---
 
 ## 背景

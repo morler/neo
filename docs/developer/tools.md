@@ -5,7 +5,7 @@ Neo exposes a small built-in tool surface to the model.
 | Tool | Surface | Description |
 | --- | --- | --- |
 | `agent` | Interactive chat | Spawn a fresh subagent with a self-contained prompt. `mode: "work"` is writable and serial; `mode: "inspect"` is read-only and parallel-safe. |
-| `decide` | Chat and headless, opt-in | Send a batch of named choice questions to the configured decision API. |
+| `decide` | Chat and headless, opt-in | Send a batch of named choice, noul, or score questions to the configured decision API. |
 | `bash` | Chat and headless | Run a shell command via `/bin/bash -c`. Returns bounded combined stdout and stderr, retaining the start and end when truncated. Optional `timeout` in seconds. |
 | `edit_file` | Chat and headless | Replace exactly one occurrence of `old_string` with `new_string`. Fails if the old text is missing, appears more than once, or the file changed since the agent last read it. `old_string` matches the file's raw text, so the line-number gutter `read_file` adds must be stripped first. |
 | `glob` | Chat and headless | List workspace files matching a glob pattern, honouring `.gitignore`. Supports `**` for recursive matches. Returns one path per line. |
@@ -80,12 +80,31 @@ model ID and an authentication header. Neo does not automatically attach the
 conversation, repository contents, or environment. Include only the data the
 service needs.
 
-Each question needs a unique `name`, `instructions`, and at least two `choices`.
-Each choice has a unique `value` within its question and a `description`. One
-request sends all questions. The result includes one answer per question, for
-example `{"answers":{"is_pear":{"choice":"yes","confidence":0.98}}}`. The
-confidence is the value returned by the service; do not compare it across
-backends directly.
+Each question needs a unique `name` and nonblank `instructions` (text or
+structured JSON). A batch can mix question types; it sends a single request
+and returns one `answers` object keyed by question name.
+
+| `type` | Question fields | Answer fields |
+| --- | --- | --- |
+| `choice` | `choices`: 2–255 unique string `value` / `description` pairs; or `criteria`: an option-to-description object. | `type`, `choice`, and upstream `confidence` in [0, 1]. |
+| `noul` | Optional `criteria` object with `true` and/or `false` descriptions (System One only). | `type` and `noul`, the probability that the proposition is true, in [0, 1]. No separate confidence. |
+| `score` | `criteria`: 2–10 ordered level descriptions, lowest first. | `type`, fractional `score` (from 0 through the last level index), `confidence`, `legend`, and `probabilities`. The latter two are keyed by string indices (`"0"`, `"1"`, …). |
+
+For compatibility, an omitted `type` still takes the `choices` array and
+returns only `choice` and `confidence`, even in a mixed batch. Explicit
+`choice` takes exactly one of `choices` or `criteria`. For System One,
+instructions and criteria descriptions can be strings, objects, or arrays,
+and Choice/Noul descriptions may also be `null`. OpenAI maps `noul` to its
+native `predicate` and JSON-object instructions to an `input_json` part. It
+does not accept Noul criteria, array instructions, structured Choice
+descriptions, or structured Score levels through this tool. Unsupported
+inputs reject the whole batch before a request is made; see the
+[provider matrix](config.md#decision-models).
+
+Score is the upstream probability-weighted level index, not the nearest
+level or a percentage. Neo does not invent scores, confidence, or
+probabilities; thresholds and branching belong to the caller. Do not compare
+confidence values across backends directly.
 
 Missing credentials, network failures, and invalid or incomplete answers are
 tool errors. Neo does not retry, follow redirects, or fall back to the chat
@@ -96,22 +115,23 @@ the caller cancels or has an earlier deadline.
 In a script, `tools.decide` is synchronous: it returns a JSON string and throws
 on failure. In chat, `tool_approvals: [decide]` applies to both direct and script
 calls; denial prevents the request and appears as a failed script sub-call.
-`neo run` has no interactive approval. Here is a script that returns only the
-chosen label:
+`neo run` has no interactive approval. This mixed-batch script works with
+all three providers:
 
 ```js
-const result = tools.decide({
-  state: "The fruit is a pear.",
-  questions: [{
-    name: "fruit",
-    instructions: "Which fruit does the state name?",
-    choices: [
-      {value: "pear", description: "The state names a pear."},
-      {value: "other", description: "The state names a different fruit or no fruit."},
-    ],
-  }],
-});
-JSON.parse(result).answers.fruit.choice
+const { answers } = JSON.parse(tools.decide({
+  state: { ticket: "Please refund the duplicate charge." },
+  questions: [
+    {name: "intent", type: "choice", instructions: "What action does `ticket` request?",
+     criteria: {refund: "Return money already charged", other: "Another action"}},
+    {name: "ambiguous", type: "noul",
+     instructions: {question: "Does `ticket` imply competing primary requests?"}},
+    {name: "urgency", type: "score", instructions: "How urgent is `ticket`?",
+     criteria: ["Can wait", "Needs attention today", "Needs immediate attention"]},
+  ],
+}));
+({ intent: answers.intent.choice, ambiguous: answers.ambiguous.noul,
+   urgency: answers.urgency.score })
 ```
 
 Optional smoke test: with the selected provider's key exported and chat set up,

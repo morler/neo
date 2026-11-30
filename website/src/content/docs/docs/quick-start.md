@@ -97,9 +97,9 @@ If you built Neo locally but did not install it onto your `PATH`, run `./neo` in
 
 ## Optional: connect a decision model
 
-The `decide` tool answers named choice questions and returns the service's
-confidence for each answer. It is off by default. Keep your existing chat
-`provider` and `model`, and add a separate section to the config Neo loads.
+The `decide` tool accepts named choice, noul (probability that a statement is
+true), and score questions. The tool is off by default. Keep your existing
+chat `provider` and `model`, and add a separate section to the config Neo loads.
 For example, to use OpenRouter with `liquid/d1.2`:
 
 ```yaml

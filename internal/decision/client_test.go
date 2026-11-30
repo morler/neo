@@ -21,7 +21,8 @@ const openAIAnswers = `{"answers":[{"name":"apple","type":"choice","choice":"no"
 func sampleInput() Input {
 	choices := []Choice{{"yes", "It is"}, {"no", "It is not"}}
 	return Input{State: json.RawMessage(`{"fruit":"pear"}`), Questions: []Question{
-		{"pear", "Is it a pear?", choices}, {"apple", "Is it an apple?", choices},
+		{Name: "pear", Instructions: json.RawMessage(`"Is it a pear?"`), Choices: choices},
+		{Name: "apple", Instructions: json.RawMessage(`"Is it an apple?"`), Choices: choices},
 	}}
 }
 
@@ -76,7 +77,7 @@ func TestAskBackends(t *testing.T) {
 			defer server.Close()
 			client := NewClient(Config{Provider: tc.provider, Model: "test-model", Endpoint: server.URL + route})
 			answers, err := client.Ask(t.Context(), input)
-			want := map[string]Answer{"pear": {"yes", 1}, "apple": {"no", 0}}
+			want := map[string]Answer{"pear": {Choice: "yes", Confidence: new(1.0)}, "apple": {Choice: "no", Confidence: new(0.0)}}
 			if err != nil || !reflect.DeepEqual(answers, want) || len(served) != 1 {
 				t.Fatalf("Ask() = %v, %v; requests = %d", answers, err, len(served))
 			}
@@ -87,7 +88,11 @@ func TestAskBackends(t *testing.T) {
 func TestOpenAITextStateUsesPlainInput(t *testing.T) {
 	input := sampleInput()
 	input.State = json.RawMessage(`"fruit: pear"`)
-	body, err := NewClient(Config{Provider: "openai"}).encode(input)
+	checked, err := validateInput(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := NewClient(Config{Provider: "openai"}).encode(input, checked)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +132,7 @@ func TestAskRejectsInvalidInput(t *testing.T) {
 	}{
 		{"non-object state", func(in *Input) { in.State = json.RawMessage(`[]`) }, "state"},
 		{"no questions", func(in *Input) { in.Questions = nil }, "at least one"},
-		{"no instructions", func(in *Input) { in.Questions[0].Instructions = "" }, "name and instructions"},
+		{"no instructions", func(in *Input) { in.Questions[0].Instructions = nil }, "name and instructions"},
 		{"duplicate names", func(in *Input) { in.Questions[1].Name = in.Questions[0].Name }, "duplicate name"},
 		{"one choice", func(in *Input) { in.Questions[0].Choices = in.Questions[0].Choices[:1] }, "two choices"},
 		{"duplicate values", func(in *Input) { in.Questions[0].Choices[1].Value = in.Questions[0].Choices[0].Value }, "unique value"},

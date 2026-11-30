@@ -232,3 +232,41 @@ func TestDecisionToolInHeadlessRun(t *testing.T) {
 		})
 	}
 }
+
+func TestMixedDecisionThroughMainAgent(t *testing.T) {
+	const input = `{"state":{"ticket":"Please refund the duplicate charge."},"questions":[{"name":"intent","instructions":"What is the customer asking for?","choices":[{"value":"refund","description":"Return money"},{"value":"other","description":"Other request"}]},{"name":"ambiguous","type":"noul","instructions":{"question":"Are multiple intents equally likely?","rubric":"Mentions do not count as requests."}},{"name":"urgency","type":"score","instructions":"How urgent is it?","criteria":["Can wait","Needs action today"]}]}`
+	const upstream = `{"answers":{"intent":{"type":"choice","choice":"refund","confidence":0.9},"ambiguous":{"type":"noul","noul":0.15},"urgency":{"type":"score","score":0.75,"confidence":0.8,"legend":{"0":"Can wait","1":"Needs action today"},"probabilities":{"0":0.25,"1":0.75}}}}`
+	const want = `{"answers":{"ambiguous":{"type":"noul","noul":0.15},"intent":{"choice":"refund","confidence":0.9},"urgency":{"type":"score","confidence":0.8,"score":0.75,"legend":{"0":"Can wait","1":"Needs action today"},"probabilities":{"0":0.25,"1":0.75}}}}`
+	t.Setenv("TYPESAFE_API_KEY", "fake-decision-key")
+	var calls atomic.Int32
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(w, upstream)
+	}))
+	defer endpoint.Close()
+	var args map[string]any
+	if err := json.Unmarshal([]byte(input), &args); err != nil {
+		t.Fatal(err)
+	}
+	for _, surface := range []string{config.CodeModeCodemode, config.CodeModeClassic} {
+		t.Run(surface, func(t *testing.T) {
+			cfg := keylessConfig()
+			cfg.Features.CodeMode = surface
+			cfg.DecisionModel = decision.Config{Provider: "typesafe", Endpoint: endpoint.URL}
+			dir := t.TempDir()
+			streams, _, _ := bufferedStdio()
+			built, _ := buildChatRuntime(t.Context(), cfg, &llmtest.FakeProvider{}, cfg.Provider, cfg.Model, &session.Session{}, profile.Profile{}, dir, dir, streams)
+			before := calls.Load()
+			if got, failed := built.runtime.ag.RunTool(t.Context(), "decide", args); failed || got != want {
+				t.Fatalf("decide = %q, failed = %t; want %s", got, failed, want)
+			}
+			source := "const a = JSON.parse(tools.decide(" + input + ")).answers; a.ambiguous.noul < 0.2 && a.urgency.score >= 0.75 ? a.intent.choice : 'review'"
+			if got, failed := built.runtime.ag.RunTool(t.Context(), "script", map[string]any{"source": source}); failed || got != "refund" {
+				t.Fatalf("script = %q, failed = %t", got, failed)
+			}
+			if calls.Load()-before != 2 {
+				t.Fatalf("decision requests = %d, want 2", calls.Load()-before)
+			}
+		})
+	}
+}

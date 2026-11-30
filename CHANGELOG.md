@@ -16,6 +16,8 @@ All notable changes to Neo will be documented in this file.
   and OpenAI Decisions. It is off unless `decision_model.provider` is set (#159).
 - When a decision model and scripting are both enabled, the main agent can
   call `tools.decide` from `script` with the same approval rule (#161).
+- Decision calls can mix named Choice, Noul, and Score questions in one batch.
+  Existing Choice calls keep their input and result shape (#163).
 - Custom chat providers can opt in to the `prompt_cache_key` routing hint when
   their gateway supports it (#156).
 - Set reasoning effort per provider and model in `model_settings`. The chat

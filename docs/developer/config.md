@@ -100,6 +100,18 @@ decision_model:
 | `openrouter` | `OPENROUTER_API_KEY` | `typesafe/jev-1.13` | `https://openrouter.ai/api/v1/systemone` |
 | `openai` | `OPENAI_API_KEY` | `gpt-6-luna` | `https://api.openai.com/v1/decisions` |
 
+| Provider | `choice` | `noul` | `score` | Question content |
+| --- | --- | --- | --- | --- |
+| TypeSafe | Native | Native | Native | Text, object, or array instructions and descriptions; optional `true`/`false` Noul criteria |
+| OpenRouter | Native | Native | Native | Same System One fields as TypeSafe |
+| OpenAI | Native | Native `predicate`, without separate criteria | Native, text level descriptions only | Text or JSON-object instructions; Choice criteria descriptions must be text or `null` |
+
+Neo rejects unsupported field combinations before it sends a request. It does
+not split a batch, change provider, or downgrade a question. Protocol references:
+[TypeSafe](https://docs.typesafe.ai/api.md),
+[OpenRouter](https://openrouter.ai/docs/guides/community/typesafe-sdk), and
+[OpenAI](https://developers.openai.com/api/docs/guides/decisions).
+
 Neo reads only the selected decision provider's credential when the tool is
 called. It does not use a Codex subscription token. Set `endpoint` to a full
 HTTPS URL to override the default; Neo appends no path. HTTP is allowed only on
