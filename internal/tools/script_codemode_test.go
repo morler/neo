@@ -216,13 +216,27 @@ func TestSoloRunAcceptsAnOptionsObject(t *testing.T) {
 	}
 }
 
+// An empty options object leaves both defaults in place (#157).
+func TestSoloRunAcceptsEmptyOptions(t *testing.T) {
+	s := codeModeScript(t, t.TempDir())
+	out, err := s.Run(context.Background(), map[string]any{
+		"source": `run(["pwd"], {}).stdout === run(["pwd"]).stdout`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "true" {
+		t.Fatalf("empty options changed the default directory: %s", out)
+	}
+}
+
 // TestSoloRunTeachesTheTimeoutShape pins the other half: when the object names
 // nothing run() can use, the error has to name a spelling that works. "got
 // map[string]interface {}" alone leaves the script to guess the convention that
 // it just got wrong.
 func TestSoloRunTeachesTheTimeoutShape(t *testing.T) {
 	s := codeModeScript(t, t.TempDir())
-	for _, source := range []string{`run(["echo", "hi"], {})`, `run(["echo", "hi"], {timeout: null})`} {
+	for _, source := range []string{`run(["echo", "hi"], {timeout: "soon"})`, `run(["echo", "hi"], {timeout: null})`} {
 		_, err := s.Run(context.Background(), map[string]any{"source": source})
 		if err == nil {
 			t.Fatalf("%s was accepted", source)

@@ -151,10 +151,11 @@ same limits. Its second argument is a number of seconds, but the object spelling
 script takes a named-argument object, so it is the shape a model writes first,
 and it can only mean the timeout. `timeoutSeconds` is accepted as the same key
 and loses to `timeout` when both are present, so the spellings #130 and #153
-established keep working. An object without a usable timeout is an error that
-names both accepted spellings rather than only reporting the type it received,
-because the convention was the thing the caller got wrong; an object whose other
-keys are the only thing wrong names those keys instead.
+established keep working. An empty options object, `run(["prog", "arg"], {})`,
+is equivalent to omitting the second argument: it uses the default working
+directory and timeout (#157). A non-empty object with neither a usable timeout
+nor a valid `cwd` reports an error that shows the accepted timeout forms and
+names any unknown keys.
 
 That object also takes `cwd`, so a script can start one program somewhere other
 than the session's directory: `run(["git", "status"], {cwd: "/some/checkout"})`.

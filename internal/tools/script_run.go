@@ -215,10 +215,9 @@ func runArgs(r *engine.Realm, args []engine.Value) ([]string, time.Duration, str
 		}
 		key, named, present := runTimeoutOption(options)
 		if !present {
-			// A caller that named only a directory still asked for a program to
-			// run. Accepting it is the measured failure from #139, and the
-			// default timeout already bounds the call.
-			if hasCwd {
+			// A directory-only object (#139) or an empty object (#157) leaves
+			// the default timeout in place.
+			if hasCwd || len(options) == 0 {
 				return argv, timeout, dir, nil
 			}
 			return nil, timeout, "", runOptionsError(options)

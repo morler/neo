@@ -4,6 +4,11 @@ All notable changes to Neo will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- `run(argv, {})` now uses the default working directory and timeout, just like
+  `run(argv)` (#157).
+
 ### Added
 
 - `/diff` summarizes this session’s `write_file` and `edit_file` writes,
