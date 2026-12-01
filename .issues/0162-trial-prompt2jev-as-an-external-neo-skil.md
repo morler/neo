@@ -1,7 +1,7 @@
 ---
 id: 162
 title: Trial prompt2jev as an external Neo skill on one existing prompt
-status: open
+status: closed
 priority: medium
 labels:
     - skills
@@ -10,6 +10,7 @@ relations:
         - 161
 created: "2026-11-30"
 updated: "2026-11-30"
+closed: "2026-11-30"
 ---
 
 ## 目的
