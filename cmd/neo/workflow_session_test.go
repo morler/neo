@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -110,6 +111,72 @@ func TestChatSavesWorkflowAndResumeContinuesIt(t *testing.T) {
 	}
 	if n := backend.chatRequestCount(); n != 5 {
 		t.Fatalf("resume/clear made a model request: got %d requests, want 5", n)
+	}
+}
+
+func TestChatWorkflowRequiresEvidenceBeforeCompleting(t *testing.T) {
+	const finished = "Verification finished."
+	backend := &customBackend{respond: func(n int) (int, string) {
+		switch n {
+		case 0:
+			return toolCallResponse("create", "workflow", `{"action":"create","items":[{"id":"verify","text":"Verify","requires_evidence":true}]}`)
+		case 1:
+			return toolCallResponse("start", "workflow", `{"action":"start","id":"verify"}`)
+		case 2:
+			return toolCallResponse("early", "workflow", `{"action":"complete","id":"verify"}`)
+		case 3:
+			return toolCallResponse("check", "bash", `{"command":"exit 0"}`)
+		case 4:
+			return toolCallResponse("finish", "workflow", `{"action":"complete","id":"verify","detail":"Check passed"}`)
+		default:
+			return textResponse(finished)
+		}
+	}}
+	server := backend.start(t)
+	dir, _ := customProviderWorkspace(t, server.URL+"/v1/chat/completions", "")
+	store, err := session.DefaultStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	sess, err := store.Create(ctx, session.Metadata{CWD: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := sess.Metadata.ID
+	runWorkflowChat(t, store, id, "verify the work", func(ctx context.Context, streams stdio) bool {
+		_, ok := runOneChatSession(ctx, store, sess, "", streams)
+		return ok
+	}, func(saved *session.Session) bool {
+		for _, msg := range saved.Messages {
+			for _, block := range msg.Content {
+				if block.Text == finished {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	saved, err := store.Load(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []workflow.Item{{ID: "verify", Text: "Verify", Status: workflow.Done, Detail: "Check passed", RequiresEvidence: true}}
+	if saved.Workflow == nil || !reflect.DeepEqual(saved.Workflow.Items, want) {
+		t.Fatalf("saved workflow = %#v, want items %+v", saved.Workflow, want)
+	}
+	calls := backend.recorded(t)
+	if len(calls) != 6 {
+		t.Fatalf("model received %d requests, want 6", len(calls))
+	}
+	msg := calls[3].Messages[len(calls[3].Messages)-1]
+	text, _ := msg.Content.(string)
+	var result struct {
+		OK   *bool  `json:"ok"`
+		Next string `json:"next"`
+	}
+	if err := json.Unmarshal([]byte(text), &result); err != nil || msg.Role != "tool" || result.OK == nil || *result.OK || result.Next == "" {
+		t.Fatalf("model did not receive an actionable rejection: %#v (%v)", msg, err)
 	}
 }
 

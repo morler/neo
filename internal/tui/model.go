@@ -1648,7 +1648,7 @@ func hasTranscriptToolUse(content []llm.ContentBlock) bool {
 }
 
 func (m *model) startSend(displayText, text string, images []string) tea.Cmd {
-	ctx := tools.WithConversationGeneration(m.ctx, m.conversationGeneration)
+	ctx := workflow.WithTurn(tools.WithConversationGeneration(m.ctx, m.conversationGeneration))
 	ctx, cancel := context.WithCancel(ctx)
 	m.sendCancel = cancel
 	logx.Debug("tui send start", "images", len(images), "text", logx.SafeString(text, 240))

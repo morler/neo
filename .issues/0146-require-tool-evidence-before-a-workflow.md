@@ -1,7 +1,7 @@
 ---
 id: 146
 title: Require tool evidence before a workflow item can be marked done
-status: open
+status: closed
 priority: medium
 labels:
     - feature
@@ -11,7 +11,8 @@ relations:
         - 143
         - 145
 created: "2026-11-29"
-updated: "2026-11-29"
+updated: "2026-12-01"
+closed: "2026-12-01"
 ---
 
 ## 背景
@@ -34,3 +35,9 @@ workflow 项标 `done` 全凭模型自述。mission 要 "evidence for completed 
 ## 不做
 
 不判断"证据质量"（不解析测试输出是否通过）；不把证据存进 session；不让该字段影响 checklist 的显示顺序。
+
+## 验证记录
+
+- 单元测试覆盖默认放行、无证据时拒绝且不发送状态变更、成功后重试、回合隔离，以及非零退出、只读和失败编辑不计入证据。
+- 本地模拟供应商驱动真实 TUI，确认模型收到带 `next` 的 `ok:false`，然后以成功命令补证据并保存完成状态；定向用例连续通过 15 次。
+- `go test ./...`、`go test -race ./...`、`go vet ./...` 通过；固定提示预算仍为 8,259 和 9,971 字节，两个预算上限未改。

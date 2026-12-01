@@ -155,6 +155,9 @@ func (b Bash) Run(ctx context.Context, input map[string]any) (string, error) {
 	if err != nil {
 		return run.out, err
 	}
+	if run.err == nil {
+		recordTurnEvidence(ctx)
+	}
 	return run.out, run.err
 }
 

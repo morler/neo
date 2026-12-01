@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/owainlewis/neo/internal/logx"
 )
@@ -42,6 +43,25 @@ func WithConversationGeneration(ctx context.Context, generation uint64) context.
 func ConversationGenerationFrom(ctx context.Context) uint64 {
 	generation, _ := ctx.Value(conversationGenerationKey{}).(uint64)
 	return generation
+}
+
+type turnEvidenceKey struct{}
+
+// WithTurnEvidence starts a fresh record of successful command or file work.
+// Derived contexts share it, but a new user turn starts with no evidence.
+func WithTurnEvidence(ctx context.Context) context.Context {
+	return context.WithValue(ctx, turnEvidenceKey{}, new(atomic.Bool))
+}
+
+func HasTurnEvidence(ctx context.Context) bool {
+	evidence, _ := ctx.Value(turnEvidenceKey{}).(*atomic.Bool)
+	return evidence != nil && evidence.Load()
+}
+
+func recordTurnEvidence(ctx context.Context) {
+	if evidence, _ := ctx.Value(turnEvidenceKey{}).(*atomic.Bool); evidence != nil {
+		evidence.Store(true)
+	}
 }
 
 // SubCall describes one tool call a tool makes on the model's behalf. It exists

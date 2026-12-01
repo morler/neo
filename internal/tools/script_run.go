@@ -158,8 +158,10 @@ func (s Script) runTool(ctx context.Context, calls *subCallCounter) moejs.Native
 		// run() exists so a script can branch on a failing check. Reporting it as
 		// an error made every failing `go test` inflate the session's tool-error
 		// count, which is what the #91 measurement read as a mode defect.
-		text := result.summary()
-		report(text, false)
+		if result.Code == 0 {
+			recordTurnEvidence(ctx)
+		}
+		report(result.summary(), false)
 
 		value, convErr := r.FromGo(map[string]any{
 			"stdout": result.Stdout,

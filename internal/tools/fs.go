@@ -401,6 +401,7 @@ func (w WriteFile) Run(ctx context.Context, input map[string]any) (string, error
 	// Re-stamp so this write does not read as an external change later.
 	w.State.record(path)
 	actor.record(path, before, content, readable, time.Now().UTC())
+	recordTurnEvidence(ctx)
 	return fmt.Sprintf("wrote %d bytes to %s", len(content), path), nil
 }
 
@@ -466,6 +467,7 @@ func (e EditFile) Run(ctx context.Context, input map[string]any) (string, error)
 	// The agent has seen the result of its own edit, so it is not stale.
 	e.State.record(path)
 	actor.record(path, s, out, true, time.Now().UTC())
+	recordTurnEvidence(ctx)
 	return fmt.Sprintf("edited %s", path), nil
 }
 
