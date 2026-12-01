@@ -1,7 +1,7 @@
 ---
 id: 164
 title: Benchmark explicit read-only file prefetch against default code mode
-status: open
+status: closed
 priority: medium
 labels:
     - performance
@@ -12,6 +12,7 @@ relations:
         - 142
 created: "2026-12-01"
 updated: "2026-12-01"
+closed: "2026-12-01"
 ---
 
 ## 背景
@@ -29,3 +30,7 @@ Fewer 在模型首轮前提供用户指定的证据，能省掉先调用读取�
 - 记录逐次结果和中位数：可核验的答案正确性、模型请求数、未缓存输入、缓存写入与读取、输出 token、端到端耗时；如可计价，分列估算费用。provider 未报告的指标标为不可用。不要用工具输出字节数当收益。
 - 只有实验组正确性不低于对照组、目标场景请求数中位数至少少 1 次且总 prompt token 下降、两个负对照的请求数和总 prompt token 中位数不增加，才建议产品化；同时报告费用与延迟是否存在反向变化。达不到也算实验完成，记录结果并建议不引入。
 - 交付 fixture、可复跑命令和结果报告。不在本 issue 中实现产品功能，也不包含命令输出短视图或跨会话归档。
+
+## 结果
+
+[实验报告和复跑命令](../docs/measurements/164-explicit-file-prefetch/README.md) · [逐次数据](../docs/measurements/164-explicit-file-prefetch/runs.csv)。30/30 次通过评分；目标场景的请求数中位数为 2 → 2，报告的输入 token 为 3,755 → 3,844。不满足产品化门槛，不引入预读。
