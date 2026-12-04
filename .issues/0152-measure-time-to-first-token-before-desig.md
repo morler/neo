@@ -1,7 +1,7 @@
 ---
 id: 152
 title: Measure time-to-first-token before designing streaming output
-status: open
+status: closed
 priority: low
 labels:
     - llm
@@ -10,7 +10,8 @@ relations:
     depends-on:
         - 142
 created: "2026-11-29"
-updated: "2026-11-29"
+updated: "2026-12-04"
+closed: "2026-12-04"
 ---
 
 ## 背景

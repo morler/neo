@@ -28,6 +28,9 @@ For the experimental per-request counters and prefix checks, see the
 For the live decision not to productize compaction-only projection, see
 [#171 continuation quality and input](171-compaction-projection/README.md).
 
+For the first-text latency measurement and streaming design note, see
+[#152 first visible text](152-first-text/README.md).
+
 For a separate external-skill experiment with no live decision calls, see the
 [#162 prompt2jev trial](162-prompt2jev-trial/README.md).
 
