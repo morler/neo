@@ -11,6 +11,14 @@ All notable changes to Neo will be documented in this file.
 
 ### Added
 
+- The session store can keep a private copy of a transcript segment before
+  compaction replaces it: `Store.WriteArchive`, `Store.LoadArchive`, and
+  `Store.ListArchives` read and write `archive/<session-id>/<archive-id>.json`
+  under the sessions directory. Archives are written atomically with `0600`
+  files under `0700` directories, carry a format version and a content digest
+  that is verified on read, and never replace different content under an
+  existing id. Nothing in the agent, CLI, or tools calls them yet (#167).
+
 - The optional `decide` tool sends named choice questions to a separate decision
   model in chat or `neo run`. It supports TypeSafe and OpenRouter System One,
   and OpenAI Decisions. It is off unless `decision_model.provider` is set (#159).

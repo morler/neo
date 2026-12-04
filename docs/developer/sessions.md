@@ -8,8 +8,49 @@ Neo stores resumable conversations under `~/.neo/sessions/` by default.
 | --- | --- |
 | `index.json` | Metadata index used by `neo sessions`. |
 | `<session-id>.json` | Full session metadata, transcript, usage, and optional goal, workflow checklist, and file-write summary. |
+| `archive/<session-id>/<archive-id>.json` | Verbatim copy of a transcript segment that a later compaction replaced. Private, outside the index. |
 
 Session files are written atomically with a sibling temp file and rename.
+
+## Compaction Archives
+
+The session store can keep a private copy of a transcript segment before
+compaction replaces it. `Store.WriteArchive` writes one segment as
+`archive/<session-id>/<archive-id>.json`; `Store.LoadArchive` reads it back
+and `Store.ListArchives` returns the refs of one session, oldest first. Only
+the storage layer exists today: nothing in the agent loop, the CLI, or the
+tools calls it yet.
+
+Each file records a format `version`, the session and archive id it belongs
+to, a creation time, the messages, and a `messages_sha256` digest. Loading
+verifies the recorded location, the version, and the digest first, so a
+truncated, edited, or moved file fails with `ErrArchiveCorrupt` instead of
+returning altered history. A file written by a newer format version is refused
+rather than guessed at. An archive id is never reused for different content:
+writing the same messages again returns the stored ref without touching the
+file, and different messages fail with `ErrArchiveConflict`. Session and
+archive ids accept ASCII letters, digits, `-`, and `_` only, so neither can
+name a path outside the archive directory.
+
+- **Disk use.** An archive holds the replaced segment verbatim, so its size
+  tracks what was removed from the transcript, including inline images. A
+  session that compacts repeatedly accumulates one file per compaction and
+  keeps them all. `ArchiveRef.Bytes` reports each file's size; there is no
+  size cap or automatic pruning in this layer.
+- **Sensitive content.** Archives contain the same unredacted text, file
+  contents, tool results, and images as the transcript they came from. They
+  are written atomically with mode `0600` under `0700` directories, like the
+  auth store. Nothing uploads them, and they are not part of the session index:
+  `neo sessions`, `neo sessions search`, and `/sessions` never read them.
+- **Deletion.** Deleting a session's `<session-id>.json` file leaves its
+  archives in place, and deleting `archive/<session-id>/` leaves the session
+  loadable. Removing the `archive` directory removes every archive at once;
+  nothing in Neo deletes archives on its own.
+
+Archives preserve roles, order, text, tool call ids and results, images, and
+opaque provider blocks. Two details follow from JSON encoding rather than from
+the archive format: an opaque `raw` block comes back re-indented, and an empty
+tool input map comes back as nil.
 
 ## Resume Surfaces
 
