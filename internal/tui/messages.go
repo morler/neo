@@ -207,7 +207,7 @@ func (m *model) handleAgentEvent(msg agentEventMsg) updateResult {
 
 func (m *model) handleApprovalRequest(msg approvalRequestMsg) updateResult {
 	logx.Debug("tui approval requested", "tool", msg.req.ToolName)
-	m.approval = &approvalState{req: msg.req, reply: msg.reply}
+	m.approval = &approvalState{req: msg.req, reply: msg.reply, answer: msg.answer}
 	m.appendBlock(approvalBlock{req: msg.req})
 	m.layout()
 	return updateResult{}

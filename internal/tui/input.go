@@ -82,9 +82,12 @@ func (m *model) handleApprovalKey(msg tea.KeyMsg) tea.Cmd {
 	case "n", "N":
 		m.approval.selected = 'n'
 		m.layout()
+	case "a", "A":
+		m.approval.selected = 'a'
+		m.layout()
 	case "enter":
 		switch m.approval.selected {
-		case 'y':
+		case 'y', 'a':
 			m.finishApproval(true)
 		case 'n':
 			m.finishApproval(false)

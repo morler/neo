@@ -11,6 +11,15 @@ All notable changes to Neo will be documented in this file.
 
 ### Added
 
+- The interactive approval prompt shows what a pending call would change:
+  `write_file` and `edit_file` show the path and a summary of the change, with a
+  truncated preview saying how many lines it left out, and `bash` shows the
+  command verbatim. The preview appears only in the prompt: it is not added to
+  the transcript, a tool result, or a saved session (#147).
+- Pressing `a` in an approval prompt allows that exact call for the rest of the
+  session. The allowance is kept in memory only and is never written to
+  `neo.yaml`, so a restart asks again; `tool_approvals` matching is unchanged
+  (#147).
 - The session store can keep a private copy of a transcript segment before
   compaction replaces it: `Store.WriteArchive`, `Store.LoadArchive`, and
   `Store.ListArchives` read and write `archive/<session-id>/<archive-id>.json`

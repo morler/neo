@@ -215,6 +215,8 @@ func Run(ctx context.Context, ag *agent.Agent, modelTag, version, cwd string, sk
 		option(&opts)
 	}
 	m := newModel(ctx, ag, modelTag, version, cwd, sk, opts)
+	allowances := newSessionAllowances()
+	m.allowances = allowances
 	// AltScreen + MouseMode are properties of the View in v2 (see View()).
 	p := tea.NewProgram(m, programOptions(opts)...)
 	// Pipe agent events directly into the Bubble Tea program. This avoids a
@@ -231,10 +233,23 @@ func Run(ctx context.Context, ag *agent.Agent, modelTag, version, cwd string, sk
 		}()
 	}
 	ag.SetApprover(func(ctx context.Context, req agent.ApprovalRequest) (bool, error) {
+		// A call the user already allowed for this session is not asked about
+		// again. The matcher still decided that this call needs confirmation;
+		// this only skips the prompt the user has already answered.
+		key := allowanceKey(req)
+		if allowances.has(key) {
+			logx.Debug("tui approval remembered", "tool", req.ToolName)
+			return true, nil
+		}
+		req.Preview = approvalPreview(req)
 		reply := make(chan bool, 1)
-		p.Send(approvalRequestMsg{req: req, reply: reply})
+		answer := &approvalAnswer{}
+		p.Send(approvalRequestMsg{req: req, reply: reply, answer: answer})
 		select {
 		case ok := <-reply:
+			if ok && answer.always {
+				allowances.add(key)
+			}
 			return ok, nil
 		case <-ctx.Done():
 			return false, ctx.Err()
@@ -283,14 +298,24 @@ type modelChoicesMsg struct {
 	err     error
 }
 type approvalRequestMsg struct {
-	req   agent.ApprovalRequest
-	reply chan bool
+	req    agent.ApprovalRequest
+	reply  chan bool
+	answer *approvalAnswer
+}
+
+// approvalAnswer carries the user's choice from the UI loop back to the
+// approver goroutine, which records an "always" answer in the session memory.
+type approvalAnswer struct {
+	always bool
 }
 
 type approvalState struct {
 	req      agent.ApprovalRequest
 	reply    chan bool
 	selected rune
+	// answer is where an "always this session" choice is reported. It is nil
+	// for a request that did not come from the approver.
+	answer *approvalAnswer
 }
 
 type turnStats struct {
@@ -381,6 +406,10 @@ type model struct {
 	workflowChanged func(*workflow.State)
 	turn            turnStats
 	approval        *approvalState
+	// allowances remembers the calls the user chose to allow for the rest of
+	// this session. It is created by Run, so a model built without it (a test
+	// fixture) keeps asking every time.
+	allowances *sessionAllowances
 	// selection is the mouse drag over the transcript, nil when nothing is
 	// selected. The transcript itself is not stored here: its rows are read
 	// from the viewport so a copied cell is the cell the user saw.
@@ -940,8 +969,16 @@ func (m *model) finishApproval(ok bool) {
 	if m.approval == nil {
 		return
 	}
+	always := ok && m.approval.selected == 'a'
+	if m.approval.answer != nil {
+		// Written before the reply so the approver never reads a stale answer.
+		m.approval.answer.always = always
+	}
 	m.approval.reply <- ok
-	if ok {
+	if always {
+		logx.Debug("tui approval answered", "tool", m.approval.req.ToolName, "approved", true, "always", true)
+		m.appendBlock(noticeBlock{text: "approved " + m.approval.req.ToolName + " for this session"})
+	} else if ok {
 		logx.Debug("tui approval answered", "tool", m.approval.req.ToolName, "approved", true)
 		m.appendBlock(noticeBlock{text: "approved " + m.approval.req.ToolName})
 	} else {

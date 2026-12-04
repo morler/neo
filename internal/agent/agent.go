@@ -81,6 +81,12 @@ type ApprovalRequest struct {
 	// calling directly. A script asking for write_file is a different decision
 	// for the user than the model asking for it, and the prompt should say so.
 	Parent string
+	// Preview is an optional human-readable summary of what the call would change,
+	// for a prompt that shows more than the tool name. The loop never writes it:
+	// the composition that owns the prompt fills it in, so the agent stays free of
+	// presentation and of any judgement about what a call does. It is not part of
+	// the tool input, the transcript, or the tool result.
+	Preview string
 }
 
 type Config struct {

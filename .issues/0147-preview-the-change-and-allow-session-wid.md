@@ -1,7 +1,7 @@
 ---
 id: 147
 title: Preview the change and allow session-wide approval in the approval bar
-status: open
+status: closed
 priority: medium
 labels:
     - feature
@@ -11,7 +11,8 @@ relations:
     related-to:
         - 145
 created: "2026-11-29"
-updated: "2026-11-29"
+updated: "2026-12-04"
+closed: "2026-12-04"
 ---
 
 ## 背景

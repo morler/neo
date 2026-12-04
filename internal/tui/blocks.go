@@ -323,8 +323,15 @@ func (b approvalBlock) render(width int, _ *glamour.TermRenderer) string {
 		sb.WriteString("\n")
 		sb.WriteString(styMuted.Render(detail))
 	}
+	if preview := strings.TrimRight(b.req.Preview, "\n"); preview != "" {
+		// The preview is the only place the pending change is shown before it
+		// happens. It is rendered here, in the card, and nowhere else: it is not
+		// added to the transcript, the tool result, or any saved session.
+		sb.WriteString("\n")
+		sb.WriteString(styMuted.Render(preview))
+	}
 	sb.WriteString("\n")
-	sb.WriteString(styMuted.Render("keys: y/n select · enter confirm · esc deny"))
+	sb.WriteString(styMuted.Render("keys: y/n/a select · enter confirm · esc deny"))
 	return accentCard(sb.String(), colApprove)
 }
 

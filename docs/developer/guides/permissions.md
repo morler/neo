@@ -58,6 +58,36 @@ Each match prompts every time. Press `y` or `n` to select an answer, then Enter
 to confirm it. Escape rejects immediately. Direct `!` commands use the same
 matcher.
 
+## What the Prompt Shows
+
+The approval card shows what the call would do, not only which tool it is:
+
+- `write_file` and `edit_file` show the path and a summary of the change. A
+  `write_file` preview shows the first lines of the content and the line count;
+  an `edit_file` preview shows the removed lines prefixed with `-` and the added
+  lines prefixed with `+`. A preview longer than twelve lines says how many
+  lines it left out, so a partial preview never reads like the whole change.
+- `bash` shows the command verbatim.
+- A call a script makes still names the script as the requester.
+
+The preview is generated for the prompt and shown only in it. It is not added
+to the transcript, to a tool result, or to a saved session, and nothing in the
+agent loop writes it.
+
+## Allowing a Call for the Rest of the Session
+
+Press `a` to allow this exact call for the rest of the session, then Enter to
+confirm. `y`, `n`, and Escape behave as before.
+
+The allowance is process memory and nothing else. It is not written to
+`neo.yaml`, to a session file, or to any other allow list, so a restart asks
+again. It repeats the answer already given for one call: `bash` is remembered
+by its command, the file tools by their path, and any other tool by its
+arguments. A different command or a different path is still prompted.
+
+This does not change what `tool_approvals` matches. The rules stay literal user
+preferences, and the matcher is the same one every call consults.
+
 ## Scope
 
 Confirmations apply only to the interactive coordinator, where a human can
