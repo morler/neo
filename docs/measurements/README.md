@@ -34,6 +34,11 @@ For the first-text latency measurement and streaming design note, see
 For a separate external-skill experiment with no live decision calls, see the
 [#162 prompt2jev trial](162-prompt2jev-trial/README.md).
 
+Older records: [#132 evidence-only script results](132-evidence-only-script-results/README.md),
+[#133 Go source outlines](133-go-source-outlines/README.md),
+[#134 summary-request tool-result budgets](134-compaction-tool-result-budget/README.md),
+and [#142 fixture runner replay](142-fixture-benchmark/README.md).
+
 ## Fixture layout
 
 Name the fixture directory `<id>-<slug>`, or put a directory called `fixture`

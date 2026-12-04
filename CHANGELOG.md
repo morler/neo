@@ -22,24 +22,15 @@ All notable changes to Neo will be documented in this file.
   truncated preview saying how many lines it left out, and `bash` shows the
   command verbatim. The preview appears only in the prompt: it is not added to
   the transcript, a tool result, or a saved session (#147).
-- Pressing `a` in an approval prompt allows that exact call for the rest of the
-  session. The allowance is kept in memory only and is never written to
-  `neo.yaml`, so a restart asks again; `tool_approvals` matching is unchanged
-  (#147).
-- The session store can keep a private copy of a transcript segment before
-  compaction replaces it: `Store.WriteArchive`, `Store.LoadArchive`, and
-  `Store.ListArchives` read and write `archive/<session-id>/<archive-id>.json`
-  under the sessions directory. Archives are written atomically with `0600`
-  files under `0700` directories, carry a format version and a content digest
-  that is verified on read, and never replace different content under an
-  existing id. Nothing in the agent, CLI, or tools calls them yet (#167).
-- An interactive session with a saved session file archives the transcript
-  segment a compaction is about to replace, before the compacted transcript is
-  accepted. The summarizer runs an optional `BeforeReplace` hook that the chat
-  command supplies; the agent loop, headless runs, and subagents are unchanged.
-  A hook failure fails the compaction and leaves the transcript as it was, with
-  the error shown to the user, so replacing history is never the only copy of
-  it (#168).
+- Pressing `a` then Enter remembers approval for the session. Bash matches
+  the same command, file tools match the same tool and path, and other tools
+  match the same tool and arguments. A restart clears the allowance;
+  `tool_approvals` matching is unchanged (#147).
+- Interactive saved sessions archive the transcript segment that compaction
+  replaces. Archives are private (`0600` files under `0700` directories),
+  versioned, and verified on read. If the archive write fails, compaction
+  leaves the transcript unchanged. Headless runs and subagents are unchanged
+  (#167, #168).
 
 - The optional `decide` tool sends named choice questions to a separate decision
   model in chat or `neo run`. It supports TypeSafe and OpenRouter System One,

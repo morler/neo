@@ -54,7 +54,7 @@ Neo trims entries when loading configuration, rejects empty entries, and keeps
 the first exact duplicate. It does not parse command chains or attempt to find
 equivalent commands.
 
-Each match prompts every time. Press `y` or `n` to select an answer, then Enter
+Each match prompts unless it has a matching session allowance. Press `y` or `n` to select an answer, then Enter
 to confirm it. Escape rejects immediately. Direct `!` commands use the same
 matcher.
 
@@ -76,14 +76,15 @@ agent loop writes it.
 
 ## Allowing a Call for the Rest of the Session
 
-Press `a` to allow this exact call for the rest of the session, then Enter to
-confirm. `y`, `n`, and Escape behave as before.
+Press `a` then Enter to remember the approval for matching calls for the rest
+of the session. `y`, `n`, and Escape behave as before.
 
 The allowance is process memory and nothing else. It is not written to
 `neo.yaml`, to a session file, or to any other allow list, so a restart asks
-again. It repeats the answer already given for one call: `bash` is remembered
-by its command, the file tools by their path, and any other tool by its
-arguments. A different command or a different path is still prompted.
+again. `bash` matches the same command string. `read_file`, `write_file`, and
+`edit_file` match the same tool name and path string, even if other arguments
+change. Other tools match the same tool name and arguments. A different command
+or a different path does not reuse the allowance.
 
 This does not change what `tool_approvals` matches. The rules stay literal user
 preferences, and the matcher is the same one every call consults.

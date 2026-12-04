@@ -100,5 +100,12 @@ supercov runs latest
 The wrapped test command must exit successfully. Check its output for packages
 that wrote no evidence; a saved run alone does not prove they were measured.
 
+[#172](../../.issues/0172-补测-tui-和-cli-的关键错误处理与状态切换分支.md)
+records a targeted coverage follow-up: run `run_6e18c2f0e2ee90c5` confirmed
+coverage of the duplicate TUI queue rejection and invalid CLI code-mode flag.
+It still reported seven instrumentation limitations across six files. Use the
+per-run report to distinguish untested branches from instrumentation limits;
+this run is evidence for those tests, not a coverage target.
+
 `.supercov/` holds instrumented copies and snapshots, and ignores itself
 through its own `.gitignore`. Do not add it to the repository's `.gitignore`.

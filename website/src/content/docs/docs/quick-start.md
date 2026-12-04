@@ -151,6 +151,21 @@ Neo's own global directory wins when both define the same name.
 | `neo doctor` | Check local config, credentials, sessions, git, and workspace |
 | `neo sessions search <query>` | Search saved chat transcripts |
 | `neo resume <id>` | Resume a saved chat |
+| `neo fork <id> [--at <turn>]` | Copy a saved chat and print the new session ID |
+| `neo export <id>` | Print a saved chat as Markdown |
 | `neo login` / `neo logout` | Set up or remove OpenAI subscription auth |
+
+`neo fork` defaults to the last saved turn. An earlier turn requires a saved
+usage checkpoint. Review exported dialogue before sharing it: Markdown omits
+opaque provider data and tool payloads, but does not redact conversation text.
+
+For interactive tool approvals, the prompt previews writes and shows Bash
+commands. Press `a` then Enter to remember the approval for this session:
+matching file-tool calls reuse it for the same tool and path, and matching Bash
+calls reuse it for the same command. Restarting Neo clears these approvals.
+
+`neo doctor` also shows the effective subagent limits. Set
+`subagents.max_agents` for the total per session and `subagents.max_wall` for
+the timeout per subagent. See the [configuration reference](/docs/reference/config/#subagent-budget).
 
 See the full [CLI reference](/docs/reference/cli/) for every command and flag.
