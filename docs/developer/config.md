@@ -122,6 +122,21 @@ To select a model such as `liquid/d1.2`, set `provider: openrouter` and
 See [the decide tool](tools.md#decision-model-tool) for data handling, result
 format, and a smoke example.
 
+## Subagent budget
+
+```yaml
+subagents:
+  max_agents: 20
+  max_wall: 15m
+```
+
+`max_agents` is a positive integer. It caps the total number of subagents
+started in a session, not just those running concurrently. `max_wall` is a
+positive duration such as `90s` or `15m`. It applies to each subagent, not to
+the entire turn. Omit either key to keep its default shown above. Budget-only
+configuration does not change which provider or model subagents use.
+`neo doctor` shows the effective limits.
+
 ## Goals
 
 `goals.max_attempts` bounds how long `/goal` keeps going on its own. An attempt

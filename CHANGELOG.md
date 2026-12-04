@@ -11,6 +11,9 @@ All notable changes to Neo will be documented in this file.
 
 ### Added
 
+- Configure the session-wide subagent count with `subagents.max_agents` and
+  the per-subagent time limit with `subagents.max_wall`. `neo doctor` shows
+  both effective limits (#149).
 - The interactive approval prompt shows what a pending call would change:
   `write_file` and `edit_file` show the path and a summary of the change, with a
   truncated preview saying how many lines it left out, and `bash` shows the

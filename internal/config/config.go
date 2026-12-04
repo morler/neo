@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -99,8 +100,10 @@ type ModelSettings struct {
 // Backend optionally pins chat-spawned subagents to a provider and model.
 // A zero value means subagents follow the coordinator's active backend.
 type Backend struct {
-	Provider string `yaml:"provider"`
-	Model    string `yaml:"model"`
+	Provider  string        `yaml:"provider"`
+	Model     string        `yaml:"model"`
+	MaxAgents int           `yaml:"max_agents,omitempty"`
+	MaxWall   time.Duration `yaml:"max_wall,omitempty"`
 }
 
 // SubagentsConfigured reports whether subagents use a backend independent of

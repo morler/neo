@@ -1,13 +1,14 @@
 ---
 id: 149
 title: Make the subagent agent-count and wall-clock budget configurable
-status: open
+status: closed
 priority: low
 labels:
     - config
     - feature
 created: "2026-11-29"
-updated: "2026-11-29"
+updated: "2026-12-04"
+closed: "2026-12-04"
 ---
 
 ## 背景

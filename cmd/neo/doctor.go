@@ -59,6 +59,9 @@ func doctorChecks() []doctorCheck {
 		checks = append(checks, doctorProviderCheck(cfg))
 		checks = append(checks, doctorCredentialCheck(cfg))
 		checks = append(checks, doctorModelCheck(cfg))
+		budget := subagentBudget(cfg)
+		checks = append(checks, doctorCheck{Status: doctorPass, Name: "subagents",
+			Detail: fmt.Sprintf("max_agents=%d, max_wall=%s per subagent", budget.MaxAgents, budget.MaxWall)})
 	}
 	checks = append(checks, doctorSessionStoreCheck())
 	checks = append(checks, doctorRipgrepCheck())

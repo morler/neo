@@ -59,6 +59,19 @@ func chatAgentTool(prov llm.Provider, model, cwd, root string, cfg *config.Confi
 		Script:   cfg != nil && cfg.ScriptEnabled(),
 		CodeMode: cfg == nil || !cfg.ClassicCodeMode(),
 	}
-	sup := subagent.NewSupervisor(runner, subagent.DefaultBudget())
+	sup := subagent.NewSupervisor(runner, subagentBudget(cfg))
 	return subagent.AgentTool{Sup: sup, Dir: cwd}, sup.Events, runner
+}
+
+func subagentBudget(cfg *config.Config) subagent.Budget {
+	budget := subagent.DefaultBudget()
+	if cfg != nil {
+		if cfg.Subagents.MaxAgents > 0 {
+			budget.MaxAgents = cfg.Subagents.MaxAgents
+		}
+		if cfg.Subagents.MaxWall > 0 {
+			budget.MaxWall = cfg.Subagents.MaxWall
+		}
+	}
+	return budget
 }
