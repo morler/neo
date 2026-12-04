@@ -1,0 +1,16 @@
+sample,arm,first_chat_bytes,second_chat_bytes,summary_bytes,first_post_summary_bytes,second_post_summary_bytes,total_bytes
+long-success,raw,120562,120757,120975,682,810,363786
+long-success,local-filter,602,797,1015,682,810,3906
+long-success,boundary,120562,120757,1015,682,810,243826
+middle-error,raw,240640,240835,241053,682,810,724020
+middle-error,local-filter,680,875,1093,682,810,4140
+middle-error,boundary,240640,240835,1093,682,810,484060
+live-read,raw,56552,56747,56960,687,815,171761
+live-read,local-filter,56552,56747,56960,687,815,171761
+live-read,boundary,56552,56747,56960,687,815,171761
+parallel,raw,240769,240964,241114,750,878,724475
+parallel,local-filter,120809,121004,121154,750,878,364595
+parallel,boundary,240769,240964,121154,750,878,604515
+short,raw,592,787,1005,682,810,3876
+short,local-filter,592,787,1005,682,810,3876
+short,boundary,592,787,1005,682,810,3876

@@ -19,6 +19,9 @@ files tracked with the fixture.
 For the decision not to add skill-scoped settings, see the
 [#151 review effort experiment](151-skill-effort/README.md).
 
+For the offline byte comparison of old tool results, see the
+[#169 long-session replay](169-offline-replay/README.md).
+
 For a separate external-skill experiment with no live decision calls, see the
 [#162 prompt2jev trial](162-prompt2jev-trial/README.md).
 
