@@ -46,6 +46,9 @@ type Message struct {
 	// expanded named-prompt or skill instructions. Provider adapters ignore it;
 	// sessions and transcript replay use it instead of exposing prompt bodies.
 	DisplayText string `json:"display_text,omitempty"`
+	// TurnContinuation marks user-role context that did not start a turn.
+	// Provider adapters ignore this local transcript metadata.
+	TurnContinuation bool `json:"turn_continuation,omitempty"`
 }
 
 type ToolSpec struct {

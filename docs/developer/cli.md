@@ -12,7 +12,7 @@
 | `neo doctor` | Check local config, credentials, sessions, git, and workspace readiness. |
 | `neo sessions search <query>` | Search saved session transcripts locally. |
 | `neo resume <id>` | Resume a saved chat session. |
-| `neo fork <id> [--at <turn>]` | Fork a saved transcript at its end; prints the new ID as one plain-text line. |
+| `neo fork <id> [--at <turn>]` | Fork a saved transcript at its end or at a saved turn checkpoint; prints the new ID as one plain-text line. |
 | `neo export <id>` | Write the saved transcript as Markdown to stdout. |
 | `neo login` | Log in to an OpenAI ChatGPT/Codex subscription with device-code auth. |
 | `neo logout` | Remove stored OpenAI subscription credentials. |

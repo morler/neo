@@ -651,7 +651,7 @@ func (a *Agent) openSteering() bool {
 		return false
 	}
 	content := a.appendSteering(nil, steering)
-	a.messages = append(a.messages, llm.Message{Role: llm.RoleUser, Content: content})
+	a.messages = append(a.messages, llm.Message{Role: llm.RoleUser, Content: content, TurnContinuation: true})
 	return true
 }
 
@@ -1145,9 +1145,8 @@ func cloneMessages(in []llm.Message) []llm.Message {
 	}
 	out := make([]llm.Message, len(in))
 	for i, msg := range in {
-		out[i].Role = msg.Role
+		out[i] = msg
 		out[i].Content = cloneContentBlocks(msg.Content)
-		out[i].DisplayText = msg.DisplayText
 	}
 	return out
 }

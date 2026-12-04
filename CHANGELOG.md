@@ -14,6 +14,9 @@ All notable changes to Neo will be documented in this file.
 - Configure the session-wide subagent count with `subagents.max_agents` and
   the per-subagent time limit with `subagents.max_wall`. `neo doctor` shows
   both effective limits (#149).
+- `neo fork <id> [--at <turn>]` copies a saved session at its end or at a
+  turn with a saved usage checkpoint. `neo export <id>` writes portable
+  Markdown without opaque provider blocks (#150).
 - The interactive approval prompt shows what a pending call would change:
   `write_file` and `edit_file` show the path and a summary of the change, with a
   truncated preview saying how many lines it left out, and `bash` shows the

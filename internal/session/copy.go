@@ -13,7 +13,7 @@ import (
 // startsTurn identifies visible transcript turns, not historical turn IDs.
 // Tool-result messages are user-role on some backends and may include steering.
 func startsTurn(msg llm.Message) bool {
-	if msg.Role != llm.RoleUser {
+	if msg.Role != llm.RoleUser || msg.TurnContinuation {
 		return false
 	}
 	for _, b := range msg.Content {
@@ -30,25 +30,31 @@ func startsTurn(msg llm.Message) bool {
 }
 
 // Fork copies the saved transcript and usage without transferring session state.
-// A zero turn selects the end. Older turns have no usage checkpoint.
+// A zero turn selects the end. Earlier turns require a saved usage checkpoint.
 func (s *Store) Fork(ctx context.Context, id string, turn int) (string, error) {
 	src, err := s.Load(ctx, id)
 	if err != nil {
 		return "", err
 	}
-	last := 0
-	for _, msg := range src.Messages {
-		if startsTurn(msg) {
-			last++
+	ends := turnEnds(src.Messages)
+	if turn < 0 || turn > len(ends) {
+		return "", fmt.Errorf("turn %d does not exist (saved transcript has %d turns)", turn, len(ends))
+	}
+	end, usage := len(src.Messages), src.Usage
+	if turn > 0 && turn < len(ends) {
+		end = ends[turn-1]
+		var ok bool
+		usage, ok = src.usageAt(end)
+		if !ok {
+			return "", fmt.Errorf("cannot fork at turn %d: no per-turn usage checkpoint; omit --at to fork the last turn", turn)
 		}
 	}
-	if turn < 0 || turn > last {
-		return "", fmt.Errorf("turn %d does not exist (saved transcript has %d turns)", turn, last)
+	fork := &Session{Metadata: src.Metadata, Messages: src.Messages[:end], Usage: usage}
+	for _, checkpoint := range src.TurnUsage {
+		if checkpoint.MessageCount <= end {
+			fork.TurnUsage = append(fork.TurnUsage, checkpoint)
+		}
 	}
-	if turn > 0 && turn < last {
-		return "", fmt.Errorf("cannot fork at turn %d: no per-turn usage checkpoint; omit --at to fork the last turn", turn)
-	}
-	fork := &Session{Metadata: src.Metadata, Messages: src.Messages, Usage: src.Usage}
 	fork.Metadata.ID = ""
 	fork.Metadata.CreatedAt = time.Time{}
 	fork.Metadata.UpdatedAt = time.Time{}

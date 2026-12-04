@@ -1650,8 +1650,7 @@ func (r *chatRuntime) switchProvider(ctx context.Context, name string) (tui.Prov
 
 func saveChatSession(ctx context.Context, store *session.Store, sess *session.Session, ag *agent.Agent, goals *goal.Manager, cwd, agentName string) error {
 	activeProvider, activeModel := ag.Backend()
-	sess.Messages = ag.Transcript()
-	sess.Usage = ag.Usage()
+	sess.RecordTranscript(ag.Transcript(), ag.Usage())
 	// Only a caller holding a manager may change the saved goal. A caller with
 	// none (a test double, or a future non-goal path) leaves whatever the
 	// session already recorded rather than erasing it.

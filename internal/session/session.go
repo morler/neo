@@ -46,9 +46,10 @@ type Metadata struct {
 }
 
 type Session struct {
-	Metadata Metadata      `json:"metadata"`
-	Messages []llm.Message `json:"messages"`
-	Usage    llm.Usage     `json:"usage"`
+	Metadata  Metadata      `json:"metadata"`
+	Messages  []llm.Message `json:"messages"`
+	Usage     llm.Usage     `json:"usage"`
+	TurnUsage []TurnUsage   `json:"turn_usage,omitempty"`
 	// Goal is the session's single /goal objective and its control state. It is
 	// omitted when the session has no goal, so older session files load
 	// unchanged and never appear to carry one. The goal belongs to the session:

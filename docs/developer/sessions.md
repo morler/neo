@@ -87,9 +87,14 @@ Resume restores the session's saved provider and model when that provider's cred
 `neo fork <id>` makes a new session file and index entry from the saved
 transcript, aggregate usage, and backend metadata. It leaves the source alone
 and does not carry over goals, workflow state, file-write summaries, or archives.
-`--at` counts visible turns in the saved transcript from 1. Only the final turn
-is supported: older session records do not contain per-turn usage checkpoints.
-An earlier or out-of-range turn fails explicitly.
+`--at` counts user turns in the saved transcript from 1, not in archived
+history. New saves record cumulative usage at each saved turn boundary. A fork
+at an earlier turn uses the exact checkpoint and keeps only the transcript
+through that turn. Compaction invalidates checkpoints for the rewritten prefix;
+new checkpoints apply to the new transcript. Legacy turns and retained turns
+without a checkpoint cannot be forked individually. Missing checkpoints and
+out-of-range turns fail explicitly; the final turn always uses saved aggregate
+usage.
 
 `neo export <id>` prints Markdown with the title, timestamps, backend, dialogue,
 and tool names and result statuses. It omits tool arguments, result bodies,

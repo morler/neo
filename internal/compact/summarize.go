@@ -162,7 +162,7 @@ func (s *Summarizer) Compact(ctx context.Context, messages []llm.Message, prompt
 		}
 	}
 	out := make([]llm.Message, 0, len(messages)-split+1)
-	out = append(out, llm.Message{Role: llm.RoleUser, Content: []llm.ContentBlock{{
+	out = append(out, llm.Message{Role: llm.RoleUser, TurnContinuation: true, Content: []llm.ContentBlock{{
 		Type: "text",
 		Text: summaryPreamble + summary,
 	}}})
