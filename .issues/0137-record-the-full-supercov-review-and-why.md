@@ -1,7 +1,7 @@
 ---
 id: 137
 title: Record the full supercov review and why most findings are not defects
-status: open
+status: closed
 priority: low
 labels:
     - docs
@@ -9,7 +9,8 @@ relations:
     related-to:
         - 158
 created: "2026-11-28"
-updated: "2026-11-30"
+updated: "2026-12-04"
+closed: "2026-12-04"
 ---
 
 ## 背景

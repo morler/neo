@@ -80,6 +80,9 @@ Pass a different path to `just quality <path>`.
 Model judgments are opinions to check against the file, not CI gates. Read the
 line each one points at before changing code for it.
 
+See the [2026-11-28 Supercov review archive](supercov-review-2026-11-28.md)
+for historical finding dispositions and snapshot comparison guidance.
+
 ### Go coverage and test packages
 
 Keep tests in `internal/tools` under `package tools`. Supercov 4.29.19
