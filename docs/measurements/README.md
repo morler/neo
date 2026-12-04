@@ -25,6 +25,9 @@ For the offline byte comparison of old tool results, see the
 For the experimental per-request counters and prefix checks, see the
 [#170 local request probe](170-request-probe/README.md).
 
+For the live decision not to productize compaction-only projection, see
+[#171 continuation quality and input](171-compaction-projection/README.md).
+
 For a separate external-skill experiment with no live decision calls, see the
 [#162 prompt2jev trial](162-prompt2jev-trial/README.md).
 

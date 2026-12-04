@@ -1,7 +1,7 @@
 ---
 id: 171
 title: 实测 Chord 式减量对 Neo 的续作质量和总成本
-status: open
+status: closed
 priority: medium
 labels:
     - performance
@@ -16,7 +16,8 @@ relations:
         - 165
         - 166
 created: "2026-12-03"
-updated: "2026-12-03"
+updated: "2026-12-04"
+closed: "2026-12-04"
 ---
 
 ## 启动条件
