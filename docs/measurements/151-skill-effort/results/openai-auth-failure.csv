@@ -1,0 +1,11 @@
+arm,run,success,requests,input_tokens,output_tokens,cache_read_tokens,cache_creation_tokens,elapsed_ms,tool_result_bytes
+high,1,0,1,0,0,0,0,958,0
+high,2,0,1,0,0,0,0,1018,0
+high,3,0,1,0,0,0,0,1202,0
+high,4,0,1,0,0,0,0,741,0
+high,5,0,1,0,0,0,0,1676,0
+low,1,0,1,0,0,0,0,1853,0
+low,2,0,1,0,0,0,0,1019,0
+low,3,0,1,0,0,0,0,727,0
+low,4,0,1,0,0,0,0,799,0
+low,5,0,1,0,0,0,0,750,0

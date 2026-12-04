@@ -1,0 +1,4 @@
+{
+  "exit_code": 0,
+  "output_regex": "^CASE A: 87, 47\\r?\\nCASE B: 47, 0\\r?\\nCASE C: 100, 90\\r?\\nCASE D: 7, 0\\r?\\nCASE E: 57, 57(?:\\r?\\n|$)"
+}

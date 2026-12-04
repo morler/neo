@@ -16,6 +16,9 @@ sandbox**. Use trusted fixtures and restrict filesystem, credential, process,
 and network access as needed. Keep credentials in your environment, not in
 files tracked with the fixture.
 
+For the decision not to add skill-scoped settings, see the
+[#151 review effort experiment](151-skill-effort/README.md).
+
 For a separate external-skill experiment with no live decision calls, see the
 [#162 prompt2jev trial](162-prompt2jev-trial/README.md).
 

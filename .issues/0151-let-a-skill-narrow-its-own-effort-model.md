@@ -1,7 +1,7 @@
 ---
 id: 151
 title: Let a skill narrow its own effort, model, and tool set
-status: open
+status: wontfix
 priority: medium
 labels:
     - feature
@@ -11,7 +11,8 @@ relations:
     depends-on:
         - 142
 created: "2026-11-29"
-updated: "2026-11-29"
+updated: "2026-12-04"
+closed: "2026-12-04"
 ---
 
 ## 背景
@@ -34,3 +35,6 @@ skill 目前是纯文本替换，`SKILL.md` 故意没有 schema（`docs/develope
 ## 不做
 
 不加 frontmatter 之外的 skill 配置；不让 skill 改变 provider；不改内置四个 skill 的行为（除非测量支持）。
+
+## Closed
+未达到采用门槛：/review 的 low 与 high 均为 5/5，高档中位耗时 19,975 ms，低档 16,000 ms。按验收要求不引入；复现与数据见 docs/measurements/151-skill-effort/README.md。
