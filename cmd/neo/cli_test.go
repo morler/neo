@@ -175,3 +175,16 @@ func brokenConfigWorkspace(t *testing.T) string {
 	}
 	return root
 }
+
+func TestRunRejectsInvalidCodeModeBeforeDispatch(t *testing.T) {
+	streams, out, errOut := bufferedStdio()
+	if code := run([]string{"version", "--codemode=invalid"}, streams); code != 2 {
+		t.Fatalf("code = %d, want usage error 2", code)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("stdout = %q, want no version output", out.String())
+	}
+	if got := errOut.String(); !strings.Contains(got, "--codemode must be \"codemode\" or \"classic\", got \"invalid\"") {
+		t.Fatalf("stderr = %q, want invalid codemode diagnostic", got)
+	}
+}

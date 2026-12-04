@@ -241,3 +241,22 @@ func ctrlEnter() tea.KeyPressMsg {
 func (m *model) viewportContent() string {
 	return m.viewport.View()
 }
+
+func TestSecondQueuedFollowUpIsRejectedWithoutLosingDraft(t *testing.T) {
+	m := makeTestModel()
+	m.busy = true
+	queue := tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter, Mod: tea.ModCtrl})
+	m.input.SetValue("first follow-up")
+	m.Update(queue)
+	m.input.SetValue("second follow-up")
+	m.Update(queue)
+	if m.queued == nil || m.queued.displayText != "first follow-up" {
+		t.Fatalf("pending follow-up = %#v, want first follow-up", m.queued)
+	}
+	if got := m.input.Value(); got != "second follow-up" {
+		t.Fatalf("composer = %q, want rejected draft preserved", got)
+	}
+	if got := plain(m.viewportContent()); !strings.Contains(got, "a follow-up is already queued") {
+		t.Fatalf("missing visible queue error: %q", got)
+	}
+}
