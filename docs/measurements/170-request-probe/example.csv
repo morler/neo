@@ -1,0 +1,6 @@
+request,kind,local_prefix,transport_attempts,outcome,input,cache_read,cache_write,output,cache_read_state,cache_write_state
+1,main,initial,1,ok,20,0,0,3,unconfirmed,unconfirmed
+2,main,append,2,ok,20,0,0,3,unconfirmed,unconfirmed
+3,summary,separate,1,ok,20,2,0,3,nonzero,unconfirmed
+4,main,changed,1,ok,20,7,11,3,nonzero,nonzero
+5,main,append,1,error,,,,,unavailable,unavailable

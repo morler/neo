@@ -22,6 +22,9 @@ For the decision not to add skill-scoped settings, see the
 For the offline byte comparison of old tool results, see the
 [#169 long-session replay](169-offline-replay/README.md).
 
+For the experimental per-request counters and prefix checks, see the
+[#170 local request probe](170-request-probe/README.md).
+
 For a separate external-skill experiment with no live decision calls, see the
 [#162 prompt2jev trial](162-prompt2jev-trial/README.md).
 
