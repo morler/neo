@@ -243,6 +243,10 @@ func run(args []string, streams stdio) int {
 		return runAgents(streams)
 	case "sessions":
 		return runSessions(ctx, args[1:], streams)
+	case "fork":
+		return runFork(ctx, args[1:], streams)
+	case "export":
+		return runExport(ctx, args[1:], streams)
 	case "doctor":
 		return runDoctor(ctx, streams.out)
 	case "resume":
@@ -428,6 +432,8 @@ USAGE:
                      Search saved session transcripts
   neo doctor         Check local config and environment
   neo resume <id>    Resume a saved chat session
+  neo fork <id> [--at <turn>]   Fork a saved chat session
+  neo export <id>    Export a saved chat session as Markdown
   neo login          Log in to an OpenAI ChatGPT/Codex subscription (device code)
   neo logout         Remove stored subscription credentials
   neo version        Show the Neo version (also -v, --version)

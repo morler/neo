@@ -82,6 +82,20 @@ and the loadability check, and the chosen ID travels back as a string.
 
 Resume restores the session's saved provider and model when that provider's credential is still available. Otherwise Neo warns and continues with the configured default backend. Provider adapters ignore opaque history blocks they cannot safely replay, so the transcript remains usable after a backend switch.
 
+## Fork and Export
+
+`neo fork <id>` makes a new session file and index entry from the saved
+transcript, aggregate usage, and backend metadata. It leaves the source alone
+and does not carry over goals, workflow state, file-write summaries, or archives.
+`--at` counts visible turns in the saved transcript from 1. Only the final turn
+is supported: older session records do not contain per-turn usage checkpoints.
+An earlier or out-of-range turn fails explicitly.
+
+`neo export <id>` prints Markdown with the title, timestamps, backend, dialogue,
+and tool names and result statuses. It omits tool arguments, result bodies,
+images, and opaque provider blocks. Dialogue is not redacted; review the output
+before sharing it. Neither command reads compaction archives.
+
 ## Provider-Specific History
 
 Neo persists provider-neutral text, images, tool calls, and tool results alongside

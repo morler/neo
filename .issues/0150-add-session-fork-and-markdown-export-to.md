@@ -1,13 +1,13 @@
 ---
 id: 150
 title: Add session fork and markdown export to the CLI
-status: open
+status: in-progress
 priority: low
 labels:
     - feature
     - cli
 created: "2026-11-29"
-updated: "2026-11-29"
+updated: "2026-12-04"
 ---
 
 ## 背景
