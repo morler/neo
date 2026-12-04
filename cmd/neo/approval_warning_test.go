@@ -49,7 +49,7 @@ func TestBuildChatRuntimeWarnsAboutAMisspelledToolApproval(t *testing.T) {
 	cwd := t.TempDir()
 	var out, errOut bytes.Buffer
 
-	buildChatRuntime(context.Background(), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
+	buildChatRuntime(context.Background(), nil, cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
 		&session.Session{}, profile.Profile{}, cwd, cwd, stdio{out: &out, err: &errOut})
 
 	got := errOut.String()
@@ -75,7 +75,7 @@ func TestBuildChatRuntimeIsQuietAboutCorrectApprovals(t *testing.T) {
 	cwd := t.TempDir()
 	var out, errOut bytes.Buffer
 
-	buildChatRuntime(context.Background(), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
+	buildChatRuntime(context.Background(), nil, cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
 		&session.Session{}, profile.Profile{}, cwd, cwd, stdio{out: &out, err: &errOut})
 
 	if got := errOut.String(); strings.Contains(got, "is not a tool name") {

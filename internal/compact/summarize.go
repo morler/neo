@@ -46,6 +46,11 @@ const summaryInstruction = "Summarize the conversation above following your inst
 
 const summaryPreamble = "[Earlier conversation was compacted to fit the context window. Summary of what happened so far:]\n\n"
 
+// BeforeReplaceFunc receives the transcript segment a compaction is about to
+// replace. Returning an error fails the compaction without changing the
+// transcript, so a caller can refuse to lose the old segment.
+type BeforeReplaceFunc func(ctx context.Context, replaced []llm.Message) error
+
 // Summarizer compacts long transcripts by asking the provider to summarize the
 // oldest turns, replacing them with a single user message that carries the
 // summary. The most recent messages are kept verbatim, cut at a safe split
@@ -56,6 +61,7 @@ const summaryPreamble = "[Earlier conversation was compacted to fit the context 
 // copy, or that state is lost between turns. Compact takes a mutex because a
 // compaction can be reached from a different goroutine than the turn that
 // scheduled it.
+
 type Summarizer struct {
 	Provider llm.Provider
 	Model    string
@@ -72,6 +78,16 @@ type Summarizer struct {
 	// and the cached prefix both changed, so the previous size says nothing
 	// about the new one.
 	LastCompactedTokens int
+	// BeforeReplace, when set, receives the segment a compaction is about to
+	// replace, after the summary is usable and the split point is known to be
+	// safe, and before the compacted transcript is returned. Returning an error
+	// fails the compaction: the transcript is left exactly as it was, and the
+	// growth floor is not advanced, so the next turn can try again.
+	//
+	// The compactor does not know what the hook does with the segment. The chat
+	// command uses it to archive the replaced history locally; a caller that
+	// sets nothing keeps the previous behaviour.
+	BeforeReplace BeforeReplaceFunc
 
 	mu sync.Mutex
 }
@@ -137,6 +153,13 @@ func (s *Summarizer) Compact(ctx context.Context, messages []llm.Message, prompt
 	summary, usage, err := s.summarize(ctx, messages[:split])
 	if err != nil {
 		return Result{Usage: usage}, fmt.Errorf("compact transcript: %w", err)
+	}
+	if s.BeforeReplace != nil {
+		// The old segment is still the live transcript here, so a hook that
+		// fails costs nothing: the caller keeps every message it had.
+		if err := s.BeforeReplace(ctx, messages[:split]); err != nil {
+			return Result{Usage: usage}, fmt.Errorf("compact transcript: %w", err)
+		}
 	}
 	out := make([]llm.Message, 0, len(messages)-split+1)
 	out = append(out, llm.Message{Role: llm.RoleUser, Content: []llm.ContentBlock{{

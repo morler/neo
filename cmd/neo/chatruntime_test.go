@@ -125,7 +125,7 @@ func TestInteractiveSurfaceIsNeverEmpty(t *testing.T) {
 				cwd := t.TempDir()
 				var errOut bytes.Buffer
 
-				rt, _ := buildChatRuntime(context.Background(), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
+				rt, _ := buildChatRuntime(context.Background(), session.NewStore(t.TempDir()), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
 					sess, profile.Profile{}, cwd, cwd, stdio{out: &bytes.Buffer{}, err: &errOut})
 
 				// Rebuild from the runtime the way /codemode does, which is the exact
@@ -145,7 +145,7 @@ func TestBuildChatRuntimeAssemblesToolsPromptAndAgent(t *testing.T) {
 	cwd := t.TempDir()
 	var errOut bytes.Buffer
 
-	rt, events := buildChatRuntime(context.Background(), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
+	rt, events := buildChatRuntime(context.Background(), session.NewStore(t.TempDir()), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
 		sess, profile.Profile{}, cwd, cwd, stdio{out: &bytes.Buffer{}, err: &errOut})
 
 	if events.workflow == nil {
@@ -188,7 +188,7 @@ func TestBuildChatRuntimeSkipsTheAgentToolWithoutAWorkingDirectory(t *testing.T)
 	sess := &session.Session{}
 	var out, errOut bytes.Buffer
 
-	rt, _ := buildChatRuntime(context.Background(), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
+	rt, _ := buildChatRuntime(context.Background(), session.NewStore(t.TempDir()), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
 		sess, profile.Profile{}, "", "", stdio{out: &out, err: &errOut})
 
 	if len(rt.runtime.extra) != 2 {
@@ -206,7 +206,7 @@ func TestBuildChatRuntimeWarnsAboutAnUnreadableSavedGoal(t *testing.T) {
 	sess := &session.Session{Goal: &goal.State{ID: "g1", Status: goal.Active}}
 	var out, errOut bytes.Buffer
 
-	rt, _ := buildChatRuntime(context.Background(), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
+	rt, _ := buildChatRuntime(context.Background(), session.NewStore(t.TempDir()), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
 		sess, profile.Profile{}, "", "", stdio{out: &out, err: &errOut})
 
 	if !strings.Contains(errOut.String(), "ignoring the saved goal") {
@@ -226,7 +226,7 @@ func TestBuildChatRuntimeInstallsTheApprovalMatcher(t *testing.T) {
 	cfg.ToolApprovals = []string{"bash"}
 	var out, errOut bytes.Buffer
 
-	rt, _ := buildChatRuntime(context.Background(), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
+	rt, _ := buildChatRuntime(context.Background(), session.NewStore(t.TempDir()), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
 		&session.Session{}, profile.Profile{}, cwd, cwd, stdio{out: &out, err: &errOut})
 
 	// The runtime installs the matcher and keeps the agent's approver unset, so
@@ -242,7 +242,7 @@ func TestBuildChatRuntimeInstallsTheApprovalMatcher(t *testing.T) {
 	// An unlisted tool still runs, which is what proves the matcher is wired to
 	// the list rather than to everything.
 	cfg.ToolApprovals = nil
-	rt, _ = buildChatRuntime(context.Background(), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
+	rt, _ = buildChatRuntime(context.Background(), session.NewStore(t.TempDir()), cfg, &llmtest.FakeProvider{}, "local", "qwen3-coder",
 		&session.Session{}, profile.Profile{}, cwd, cwd, stdio{out: &out, err: &errOut})
 	if _, isErr := rt.runtime.ag.RunTool(context.Background(), "bash", map[string]any{"command": "true"}); isErr {
 		t.Fatal("a tool absent from tool_approvals must run without asking")

@@ -18,6 +18,13 @@ All notable changes to Neo will be documented in this file.
   files under `0700` directories, carry a format version and a content digest
   that is verified on read, and never replace different content under an
   existing id. Nothing in the agent, CLI, or tools calls them yet (#167).
+- An interactive session with a saved session file archives the transcript
+  segment a compaction is about to replace, before the compacted transcript is
+  accepted. The summarizer runs an optional `BeforeReplace` hook that the chat
+  command supplies; the agent loop, headless runs, and subagents are unchanged.
+  A hook failure fails the compaction and leaves the transcript as it was, with
+  the error shown to the user, so replacing history is never the only copy of
+  it (#168).
 
 - The optional `decide` tool sends named choice questions to a separate decision
   model in chat or `neo run`. It supports TypeSafe and OpenRouter System One,

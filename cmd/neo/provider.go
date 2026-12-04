@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -440,20 +442,58 @@ func providerDescription(cfg *config.Config, name string) string {
 // the config. Every path that changes the model — startup, /model, /provider,
 // and a background discovery refresh — rebuilds it, because a window belongs to
 // a model and carrying the previous one over would keep the wrong trigger.
-func chatCompactor(prov llm.Provider, model string, cfg *config.Config) compact.Compactor {
+// beforeReplace may be nil; when set, the summarizer runs it before a
+// compaction replaces old turns.
+func chatCompactor(prov llm.Provider, model string, cfg *config.Config, beforeReplace compact.BeforeReplaceFunc) compact.Compactor {
 	name := ""
 	if prov != nil {
 		name = prov.Name()
 	}
-	return compact.NewSummarizerForContextWindow(prov, model, cfg.ContextWindowFor(name, model))
+	s := compact.NewSummarizerForContextWindow(prov, model, cfg.ContextWindowFor(name, model))
+	s.BeforeReplace = beforeReplace
+	return s
+}
+
+// sessionArchiveHook returns the hook that archives a transcript segment a
+// compaction is about to replace, through the session store, so the original
+// history stays recoverable. The summarizer calls it only after the summary is
+// usable and the split point is safe, and a failure fails the compaction: the
+// live transcript is left as it was and the error reaches the user.
+//
+// The hook owns what neither the compactor nor the agent may decide: where the
+// archive goes and what it is called. Nothing sends an archived segment back
+// to a model.
+func sessionArchiveHook(store *session.Store, sessionID string) compact.BeforeReplaceFunc {
+	if store == nil || sessionID == "" {
+		return nil
+	}
+	return func(ctx context.Context, replaced []llm.Message) error {
+		id, err := newArchiveID()
+		if err != nil {
+			return err
+		}
+		_, err = store.WriteArchive(ctx, sessionID, id, replaced)
+		return err
+	}
+}
+
+// newArchiveID names one archive of a session. A random suffix keeps every
+// compaction of a session distinct without consulting what is already stored,
+// so an archive the user deleted can never be reused for different content.
+func newArchiveID() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("generate archive id: %w", err)
+	}
+	return "compact_" + hex.EncodeToString(b[:]), nil
 }
 
 // setChatModel moves the running chat — the coordinator and a subagent runner
 // that follows it — onto model, keeping the current provider. SetBackend
 // validates before it changes anything, so a rejected model leaves the
 // running chat as it was.
-func setChatModel(prov llm.Provider, cfg *config.Config, ag *agent.Agent, runner *subagent.AgentRunner, runnerFollows bool, model string) error {
-	if err := ag.SetBackend(prov, model, chatCompactor(prov, model, cfg)); err != nil {
+func setChatModel(prov llm.Provider, cfg *config.Config, ag *agent.Agent, runner *subagent.AgentRunner, runnerFollows bool, model string, beforeReplace compact.BeforeReplaceFunc) error {
+	if err := ag.SetBackend(prov, model, chatCompactor(prov, model, cfg, beforeReplace)); err != nil {
 		return err
 	}
 	if runner != nil && runnerFollows {
@@ -466,11 +506,11 @@ func setChatModel(prov llm.Provider, cfg *config.Config, ag *agent.Agent, runner
 
 // restoreChatModel puts the chat back on the model it had before a failed
 // /model switch. An empty model leaves the running chat as it is.
-func restoreChatModel(prov llm.Provider, cfg *config.Config, ag *agent.Agent, runner *subagent.AgentRunner, runnerFollows bool, model string) {
+func restoreChatModel(prov llm.Provider, cfg *config.Config, ag *agent.Agent, runner *subagent.AgentRunner, runnerFollows bool, model string, beforeReplace compact.BeforeReplaceFunc) {
 	if prov == nil || model == "" {
 		return
 	}
-	_ = ag.SetBackend(prov, model, chatCompactor(prov, model, cfg))
+	_ = ag.SetBackend(prov, model, chatCompactor(prov, model, cfg, beforeReplace))
 	if runner != nil && runnerFollows {
 		_ = runner.SetBackend(prov, model)
 	}
@@ -480,18 +520,18 @@ func restoreChatModel(prov llm.Provider, cfg *config.Config, ag *agent.Agent, ru
 // it — onto next, then rewrites provider and model in the config file Neo
 // loaded. Any failure restores the previous backend, so a failed switch leaves
 // the running chat and the config file unchanged.
-func switchChatBackend(cfg *config.Config, ag *agent.Agent, runner *subagent.AgentRunner, runnerFollows bool, next llm.Provider, name, model string, prev llm.Provider, prevModel string) error {
-	if err := ag.SetBackend(next, model, chatCompactor(next, model, cfg)); err != nil {
+func switchChatBackend(cfg *config.Config, ag *agent.Agent, runner *subagent.AgentRunner, runnerFollows bool, next llm.Provider, name, model string, prev llm.Provider, prevModel string, beforeReplace compact.BeforeReplaceFunc) error {
+	if err := ag.SetBackend(next, model, chatCompactor(next, model, cfg, beforeReplace)); err != nil {
 		return err
 	}
 	if runner != nil && runnerFollows {
 		if err := runner.SetBackend(next, model); err != nil {
-			restoreChatBackend(cfg, ag, runner, runnerFollows, prev, prevModel)
+			restoreChatBackend(cfg, ag, runner, runnerFollows, prev, prevModel, beforeReplace)
 			return err
 		}
 	}
 	if _, err := cfg.WriteBackend(name, model); err != nil {
-		restoreChatBackend(cfg, ag, runner, runnerFollows, prev, prevModel)
+		restoreChatBackend(cfg, ag, runner, runnerFollows, prev, prevModel, beforeReplace)
 		return err
 	}
 	return nil
@@ -499,11 +539,11 @@ func switchChatBackend(cfg *config.Config, ag *agent.Agent, runner *subagent.Age
 
 // restoreChatBackend puts the coordinator, and a following subagent runner,
 // back on the backend they had before a failed switch.
-func restoreChatBackend(cfg *config.Config, ag *agent.Agent, runner *subagent.AgentRunner, runnerFollows bool, prev llm.Provider, prevModel string) {
+func restoreChatBackend(cfg *config.Config, ag *agent.Agent, runner *subagent.AgentRunner, runnerFollows bool, prev llm.Provider, prevModel string, beforeReplace compact.BeforeReplaceFunc) {
 	if prev == nil || prevModel == "" {
 		return
 	}
-	_ = ag.SetBackend(prev, prevModel, chatCompactor(prev, prevModel, cfg))
+	_ = ag.SetBackend(prev, prevModel, chatCompactor(prev, prevModel, cfg, beforeReplace))
 	if runner != nil && runnerFollows {
 		_ = runner.SetBackend(prev, prevModel)
 	}

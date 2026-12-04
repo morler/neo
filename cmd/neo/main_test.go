@@ -531,7 +531,7 @@ func TestSessionBackend_FallsBackForLegacySessionsWithoutProvider(t *testing.T) 
 func TestChatCompactorUsesContextWindowOverride(t *testing.T) {
 	got := chatCompactor(&llmtest.FakeProvider{}, "m", &config.Config{
 		Compaction: config.Compaction{ContextWindowTokens: 1_000_000},
-	})
+	}, nil)
 	s, ok := got.(*compact.Summarizer)
 	if !ok {
 		t.Fatalf("compactor = %T, want compact.Summarizer", got)

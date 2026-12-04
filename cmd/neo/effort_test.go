@@ -190,7 +190,7 @@ func TestChatEffortFollowsModelUntilExplicitlyOverridden(t *testing.T) {
 	prov := &effortProvider{name: "anthropic"}
 	prov.Responses = []llm.Response{llmtest.Text("done")}
 	// Simulate a resumed session on a different model than the config default.
-	setup, _ := buildChatRuntime(t.Context(), cfg, prov, "anthropic", "other-model",
+	setup, _ := buildChatRuntime(t.Context(), session.NewStore(t.TempDir()), cfg, prov, "anthropic", "other-model",
 		&session.Session{}, profile.Profile{}, dir, dir, stdio{err: io.Discard})
 	rt := setup.runtime
 	assertEffort := func(want string) {

@@ -78,7 +78,7 @@ answers.fruit.confidence >= 0.75 ? answers.fruit.choice : "review"`, decisionArg
 			streams, _, _ := bufferedStdio()
 			prov := &llmtest.FakeProvider{}
 			before := calls.Load()
-			disabled, _ := buildChatRuntime(t.Context(), cfg, prov, cfg.Provider, cfg.Model, sess, profile.Profile{}, cwd, cwd, streams)
+			disabled, _ := buildChatRuntime(t.Context(), session.NewStore(t.TempDir()), cfg, prov, cfg.Provider, cfg.Model, sess, profile.Profile{}, cwd, cwd, streams)
 			if got, failed := disabled.runtime.ag.RunTool(t.Context(), "decide", input); !failed || !strings.Contains(got, "unknown tool") || calls.Load() != before {
 				t.Fatalf("decide must be disabled despite the API key: %q, %t", got, failed)
 			}
@@ -86,7 +86,7 @@ answers.fruit.confidence >= 0.75 ? answers.fruit.choice : "review"`, decisionArg
 				t.Fatalf("script decide must be disabled despite the API key: %q, %t", got, failed)
 			}
 			cfg.DecisionModel = decision.Config{Provider: "typesafe", Endpoint: endpoint}
-			enabled, _ := buildChatRuntime(t.Context(), cfg, prov, cfg.Provider, cfg.Model, sess, profile.Profile{}, cwd, cwd, streams)
+			enabled, _ := buildChatRuntime(t.Context(), session.NewStore(t.TempDir()), cfg, prov, cfg.Provider, cfg.Model, sess, profile.Profile{}, cwd, cwd, streams)
 			ag := enabled.runtime.ag
 			for _, script := range []bool{true, false, true} {
 				if err := enabled.runtime.switchCodeMode(script); err != nil {
@@ -101,7 +101,7 @@ answers.fruit.confidence >= 0.75 ? answers.fruit.choice : "review"`, decisionArg
 				}
 			}
 			cfg.ToolApprovals = []string{"decide"}
-			guarded, _ := buildChatRuntime(t.Context(), cfg, prov, cfg.Provider, cfg.Model, sess, profile.Profile{}, cwd, cwd, streams)
+			guarded, _ := buildChatRuntime(t.Context(), session.NewStore(t.TempDir()), cfg, prov, cfg.Provider, cfg.Model, sess, profile.Profile{}, cwd, cwd, streams)
 			var asked int
 			guarded.runtime.ag.SetApprover(func(_ context.Context, req agent.ApprovalRequest) (bool, error) {
 				asked++
@@ -255,7 +255,7 @@ func TestMixedDecisionThroughMainAgent(t *testing.T) {
 			cfg.DecisionModel = decision.Config{Provider: "typesafe", Endpoint: endpoint.URL}
 			dir := t.TempDir()
 			streams, _, _ := bufferedStdio()
-			built, _ := buildChatRuntime(t.Context(), cfg, &llmtest.FakeProvider{}, cfg.Provider, cfg.Model, &session.Session{}, profile.Profile{}, dir, dir, streams)
+			built, _ := buildChatRuntime(t.Context(), session.NewStore(t.TempDir()), cfg, &llmtest.FakeProvider{}, cfg.Provider, cfg.Model, &session.Session{}, profile.Profile{}, dir, dir, streams)
 			before := calls.Load()
 			if got, failed := built.runtime.ag.RunTool(t.Context(), "decide", args); failed || got != want {
 				t.Fatalf("decide = %q, failed = %t; want %s", got, failed, want)

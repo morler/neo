@@ -14,12 +14,26 @@ Session files are written atomically with a sibling temp file and rename.
 
 ## Compaction Archives
 
-The session store can keep a private copy of a transcript segment before
-compaction replaces it. `Store.WriteArchive` writes one segment as
-`archive/<session-id>/<archive-id>.json`; `Store.LoadArchive` reads it back
-and `Store.ListArchives` returns the refs of one session, oldest first. Only
-the storage layer exists today: nothing in the agent loop, the CLI, or the
-tools calls it yet.
+An interactive session with a saved session file archives the transcript
+segment a compaction is about to replace. The summarizer calls an optional
+`BeforeReplace` hook after the summary is usable and the split point is known
+to be safe, and before the compacted transcript is accepted; the chat command
+supplies the hook, which calls `Store.WriteArchive` for
+`archive/<session-id>/<archive-id>.json`. `Store.LoadArchive` reads one
+archive back and `Store.ListArchives` returns the refs of one session, oldest
+first. The agent loop, headless runs, and subagents have no hook, so their
+compaction is unchanged.
+
+A hook failure fails the compaction: the live transcript is left exactly as it
+was, no request is sent, the growth floor is not advanced, and the error
+reaches the user through the normal turn error. A session save that fails
+after the archive was written leaves the archive in place, so the replaced
+history is never missing; the session file and the archive then disagree, and
+the archive is the record of what the save never captured.
+
+An archive id is `compact_<hex>`, generated per compaction. Nothing in Neo
+reads an archive back into a conversation or sends one to a model: locating
+one is a local operation through the store.
 
 Each file records a format `version`, the session and archive id it belongs
 to, a creation time, the messages, and a `messages_sha256` digest. Loading

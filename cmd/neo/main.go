@@ -19,6 +19,7 @@ import (
 
 	"github.com/owainlewis/neo/internal/agent"
 	"github.com/owainlewis/neo/internal/approval"
+	"github.com/owainlewis/neo/internal/compact"
 	"github.com/owainlewis/neo/internal/config"
 	"github.com/owainlewis/neo/internal/decision"
 	"github.com/owainlewis/neo/internal/goal"
@@ -928,7 +929,7 @@ func headlessAgent(ctx context.Context, cfg *config.Config, prov llm.Provider, m
 		SystemBlocks: systemBlocks,
 		Provider:     prov,
 		Tools:        reg,
-		Compactor:    chatCompactor(prov, model, cfg),
+		Compactor:    chatCompactor(prov, model, cfg, nil),
 		Effort:       cfg.EffortFor(cfg.Provider, model),
 	}), model, true
 }
@@ -1265,6 +1266,10 @@ type chatRuntime struct {
 	runner                   *subagent.AgentRunner
 	runnerFollowsCoordinator bool
 
+	// beforeReplace archives a transcript segment before a compaction replaces
+	// it. It is nil for a session that is not saved to disk.
+	beforeReplace compact.BeforeReplaceFunc
+
 	provider       llm.Provider
 	providerName   string
 	model          string
@@ -1308,7 +1313,7 @@ func prepareChat(ctx context.Context, store *session.Store, sess *session.Sessio
 		return nil, false
 	}
 
-	rt, events := buildChatRuntime(ctx, cfg, prov, providerName, model, sess, agentProfile, cwd, root, streams)
+	rt, events := buildChatRuntime(ctx, store, cfg, prov, providerName, model, sess, agentProfile, cwd, root, streams)
 	return &chatSetup{
 		cfg:     cfg,
 		sess:    sess,
@@ -1323,7 +1328,7 @@ func prepareChat(ctx context.Context, store *session.Store, sess *session.Sessio
 // buildChatRuntime assembles the tools, the system prompt, and the agent they
 // run in, plus the event streams the TUI reads workflow and child-agent
 // progress from.
-func buildChatRuntime(ctx context.Context, cfg *config.Config, prov llm.Provider, providerName, model string, sess *session.Session, agentProfile profile.Profile, cwd, root string, streams stdio) (chatRuntimeSetup, chatEventStreams) {
+func buildChatRuntime(ctx context.Context, store *session.Store, cfg *config.Config, prov llm.Provider, providerName, model string, sess *session.Session, agentProfile profile.Profile, cwd, root string, streams stdio) (chatRuntimeSetup, chatEventStreams) {
 	// The goal tool is always registered, even with no goal in the session, so
 	// the model's tool list never changes mid-conversation. Its manager owns the
 	// session goal; the tool cannot pause, resume, clear, or spend the budget.
@@ -1355,13 +1360,14 @@ func buildChatRuntime(ctx context.Context, cfg *config.Config, prov llm.Provider
 	if agentRunner != nil {
 		agentRunner.SetEffort(effort)
 	}
+	beforeReplace := sessionArchiveHook(store, sess.Metadata.ID)
 	ag := agent.New(agent.Config{
 		Model:            model,
 		System:           system,
 		SystemBlocks:     systemBlocks,
 		Provider:         prov,
 		Tools:            reg,
-		Compactor:        chatCompactor(prov, model, cfg),
+		Compactor:        chatCompactor(prov, model, cfg, beforeReplace),
 		Effort:           effort,
 		RequiresApproval: requiresApproval,
 		Messages:         sess.Messages,
@@ -1379,11 +1385,12 @@ func buildChatRuntime(ctx context.Context, cfg *config.Config, prov llm.Provider
 		if name != providerName || current == "" {
 			return
 		}
-		_ = ag.SetBackend(prov, current, chatCompactor(prov, current, cfg))
+		_ = ag.SetBackend(prov, current, chatCompactor(prov, current, cfg, beforeReplace))
 	})
 	return chatRuntimeSetup{
 		sk: sk,
 		runtime: &chatRuntime{
+			beforeReplace:            beforeReplace,
 			cfg:                      cfg,
 			ag:                       ag,
 			goal:                     goalManager,
@@ -1555,11 +1562,11 @@ func (r *chatRuntime) switchModel(nextModel string) error {
 	if prevModel == "" {
 		_, prevModel = r.ag.Backend()
 	}
-	if err := setChatModel(r.provider, r.cfg, r.ag, r.runner, r.runnerFollowsCoordinator, nextModel); err != nil {
+	if err := setChatModel(r.provider, r.cfg, r.ag, r.runner, r.runnerFollowsCoordinator, nextModel, r.beforeReplace); err != nil {
 		return err
 	}
 	if _, err := r.cfg.WriteBackend(r.providerName, nextModel); err != nil {
-		restoreChatModel(r.provider, r.cfg, r.ag, r.runner, r.runnerFollowsCoordinator, prevModel)
+		restoreChatModel(r.provider, r.cfg, r.ag, r.runner, r.runnerFollowsCoordinator, prevModel, r.beforeReplace)
 		return err
 	}
 	r.providerModels[r.providerName] = nextModel
@@ -1619,7 +1626,7 @@ func (r *chatRuntime) switchProvider(ctx context.Context, name string) (tui.Prov
 	if prevModel == "" {
 		prevModel = r.model
 	}
-	if err := switchChatBackend(r.cfg, r.ag, r.runner, r.runnerFollowsCoordinator, next, name, nextModel, prevProvider, prevModel); err != nil {
+	if err := switchChatBackend(r.cfg, r.ag, r.runner, r.runnerFollowsCoordinator, next, name, nextModel, prevProvider, prevModel, r.beforeReplace); err != nil {
 		return tui.ProviderState{}, err
 	}
 	r.provider, r.providerName = next, name

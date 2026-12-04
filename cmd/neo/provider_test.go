@@ -54,13 +54,13 @@ func TestSetChatModelSwapsTheCompactionWindow(t *testing.T) {
 	ag := agent.New(agent.Config{Model: "Bonsai2.5-27B", Provider: prov})
 
 	// Start on the local model, then switch to a hosted one with no override.
-	if err := setChatModel(prov, cfg, ag, nil, false, "Bonsai2.5-27B"); err != nil {
+	if err := setChatModel(prov, cfg, ag, nil, false, "Bonsai2.5-27B", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := summarizerTrigger(t, ag), compact.TriggerTokensForContextWindow(40_192); got != want {
 		t.Fatalf("local model trigger = %d, want %d", got, want)
 	}
-	if err := setChatModel(prov, cfg, ag, nil, false, "claude-opus-5"); err != nil {
+	if err := setChatModel(prov, cfg, ag, nil, false, "claude-opus-5", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := summarizerTrigger(t, ag), compact.TriggerTokensForContextWindow(200_000); got != want {
@@ -95,7 +95,7 @@ func TestRequestContextWindowDiscoveryFillsTheModelWindow(t *testing.T) {
 	// compactor for the model the agent is still on.
 	done := requestContextWindowDiscovery(cfg, "local", "Bonsai2.5-27B", func() {
 		_, current := ag.Backend()
-		_ = ag.SetBackend(prov, current, chatCompactor(prov, current, cfg))
+		_ = ag.SetBackend(prov, current, chatCompactor(prov, current, cfg, nil))
 	})
 	waitContextWindowDiscovery(done, t.Context())
 
@@ -433,7 +433,7 @@ func TestSetChatModel_SwitchesModelAndKeepsProvider(t *testing.T) {
 	ag := switchTestAgent(t)
 	prov := &llmtest.FakeProvider{}
 
-	if err := setChatModel(prov, cfg, ag, nil, false, "qwen3-coder-small"); err != nil {
+	if err := setChatModel(prov, cfg, ag, nil, false, "qwen3-coder-small", nil); err != nil {
 		t.Fatalf("setChatModel: %v", err)
 	}
 	if gotProvider, gotModel := ag.Backend(); gotProvider != "fake" || gotModel != "qwen3-coder-small" {
@@ -446,7 +446,7 @@ func TestSetChatModel_LeavesBackendWhenModelIsRejected(t *testing.T) {
 	// running backend must stay on its previous model.
 	cfg := customProviderConfig()
 	ag := switchTestAgent(t)
-	if err := setChatModel(&llmtest.FakeProvider{}, cfg, ag, nil, false, " "); err == nil {
+	if err := setChatModel(&llmtest.FakeProvider{}, cfg, ag, nil, false, " ", nil); err == nil {
 		t.Fatal("expected an empty model to fail")
 	}
 	if _, model := ag.Backend(); model != "claude-opus-5" {
@@ -456,7 +456,7 @@ func TestSetChatModel_LeavesBackendWhenModelIsRejected(t *testing.T) {
 
 func TestRestoreChatModel_NoPreviousModelIsANoop(t *testing.T) {
 	ag := switchTestAgent(t)
-	restoreChatModel(&llmtest.FakeProvider{}, customProviderConfig(), ag, nil, false, "")
+	restoreChatModel(&llmtest.FakeProvider{}, customProviderConfig(), ag, nil, false, "", nil)
 	if _, model := ag.Backend(); model != "claude-opus-5" {
 		t.Fatalf("agent model = %q", model)
 	}
@@ -477,7 +477,7 @@ func TestSwitchChatBackend_PersistsProviderAndModel(t *testing.T) {
 	prev := &llmtest.FakeProvider{}
 
 	next := &llmtest.FakeProvider{}
-	if err := switchChatBackend(cfg, ag, nil, false, next, "openai", "gpt-6.1-sol", prev, "claude-opus-5"); err != nil {
+	if err := switchChatBackend(cfg, ag, nil, false, next, "openai", "gpt-6.1-sol", prev, "claude-opus-5", nil); err != nil {
 		t.Fatalf("switchChatBackend: %v", err)
 	}
 	if provider, model := ag.Backend(); provider != "fake" || model != "gpt-6.1-sol" {
@@ -514,7 +514,7 @@ func TestSwitchChatBackend_FailedWriteRestoresBackend(t *testing.T) {
 
 	ag := switchTestAgent(t)
 	prev, prevModel := &llmtest.FakeProvider{}, "claude-opus-5"
-	if err := switchChatBackend(cfg, ag, nil, false, &llmtest.FakeProvider{}, "openai", "gpt-6.1-sol", prev, prevModel); err == nil {
+	if err := switchChatBackend(cfg, ag, nil, false, &llmtest.FakeProvider{}, "openai", "gpt-6.1-sol", prev, prevModel, nil); err == nil {
 		t.Fatal("expected the config write to fail")
 	}
 	if _, model := ag.Backend(); model != prevModel {
@@ -525,7 +525,7 @@ func TestSwitchChatBackend_FailedWriteRestoresBackend(t *testing.T) {
 func TestSwitchChatBackend_RejectsMissingModel(t *testing.T) {
 	cfg := customProviderConfig()
 	ag := switchTestAgent(t)
-	if err := switchChatBackend(cfg, ag, nil, false, &llmtest.FakeProvider{}, "local", "", &llmtest.FakeProvider{}, "claude-opus-5"); err == nil {
+	if err := switchChatBackend(cfg, ag, nil, false, &llmtest.FakeProvider{}, "local", "", &llmtest.FakeProvider{}, "claude-opus-5", nil); err == nil {
 		t.Fatal("expected an empty model to fail")
 	}
 	if _, model := ag.Backend(); model != "claude-opus-5" {
