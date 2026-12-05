@@ -64,6 +64,9 @@ func Models(ctx context.Context, spec Spec, httpClient *http.Client) ([]Model, e
 	if err != nil {
 		return nil, fmt.Errorf("custom provider %s: models: %w", name, err)
 	}
+	for header, value := range expandHeaders(spec.Headers) {
+		req.Header.Set(header, value)
+	}
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}

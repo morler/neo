@@ -217,3 +217,28 @@ func TestModelsKeepsNonJSONResponsesAnError(t *testing.T) {
 		t.Fatal("expected a non-JSON catalogue to fail")
 	}
 }
+
+func TestModelsSendsConfiguredHeadersAndExpandsSessionID(t *testing.T) {
+	var gotSession, gotExtra string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotSession = r.Header.Get("x-opencode-session")
+		gotExtra = r.Header.Get("X-Tenant")
+		_, _ = w.Write([]byte(`[{"id":"hy4-flash"}]`))
+	}))
+	defer server.Close()
+
+	_, err := Models(context.Background(), Spec{
+		Name:     "opencode-go",
+		Endpoint: server.URL,
+		Headers:  map[string]string{"x-opencode-session": SessionIDPlaceholder, "X-Tenant": "team-a"},
+	}, server.Client())
+	if err != nil {
+		t.Fatalf("Models: %v", err)
+	}
+	if gotSession == "" || strings.Contains(gotSession, SessionIDPlaceholder) {
+		t.Fatalf("x-opencode-session = %q, want an expanded id", gotSession)
+	}
+	if gotExtra != "team-a" {
+		t.Fatalf("X-Tenant = %q", gotExtra)
+	}
+}

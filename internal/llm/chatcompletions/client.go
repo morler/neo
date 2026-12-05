@@ -35,6 +35,10 @@ type Client struct {
 	// variable this endpoint actually reads. Empty falls back to the built-in
 	// per-provider hints.
 	CredentialHint string
+	// Headers are extra request headers the backend requires, set on every
+	// request. Values are already expanded: a client does not decide what a
+	// placeholder means.
+	Headers map[string]string
 }
 
 func (c *Client) Name() string { return c.ProviderName }
@@ -105,6 +109,9 @@ func (c *Client) doRequest(ctx context.Context, body []byte) ([]byte, int, retry
 		return nil, 0, retry.Absent(), err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	for key, value := range c.Headers {
+		httpReq.Header.Set(key, value)
+	}
 	if c.APIKey != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
 	}

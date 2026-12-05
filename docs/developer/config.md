@@ -211,6 +211,9 @@ providers:
       - id: qwen3-coder
         name: Qwen3 Coder
         description: Local coder model
+    # Optional. Sent on every request, including the catalogue fetch.
+    # headers:
+    #   x-opencode-session: "{session_id}"
 ```
 
 | Field | Required | Meaning |
@@ -221,6 +224,7 @@ providers:
 | `models` | no | Static list for the `/model` picker. It is the immediate fallback: opening `/model` also fetches `GET <endpoint>/models` for the live catalogue, and those ids replace the static entries (matching ids keep the configured name and description). A failed fetch keeps the static list and shows the error in the picker. Each entry may also carry `context_window_tokens`, which overrides the global compaction window for that model; an id from the live catalogue that is not declared here falls back to the global key. |
 | `api` | no | Wire protocol. Only `openai_compatible` exists, and it is the default. |
 | `prompt_cache_key` | no | Set to `true` only for a gateway that accepts the OpenAI `prompt_cache_key` request field. Off by default. Requires `features.prompt_caching` and a marked system prefix. See [Prompt Caching](prompt-caching.md#chat-completions-routing-hint). |
+| `headers` | no | Extra HTTP headers sent on every request to this backend, including the `GET <endpoint>/models` catalogue fetch. The value `{session_id}` is replaced with a stable per-process identifier. Use it for gateways that require a routing or session header; OpenCode Go, for example, answers `400 MissingSessionID` without `x-opencode-session`. `Authorization`, `Content-Type`, `Content-Length`, and `Host` are rejected because Neo manages them; set `api_key_env` for credentials. |
 
 Resolution order is fixed: the four built-in names always win, then `providers`
 entries are matched by name. A `providers` key that reuses a built-in name is
@@ -238,6 +242,7 @@ Validation happens at startup, so mistakes surface before the first model call:
   chat-completions endpoint, and accepts both `{"data":[{"id":...}]}` and a bare
   JSON array. It is optional: a gateway without that route leaves the static
   list in place and reports the fetch error inside `/model`.
+- `headers` names must be valid HTTP header tokens, must not contain CR or LF in their values, and must not use a header Neo manages (`Authorization`, `Content-Type`, `Content-Length`, `Host`).
 - An unknown protocol in `api` is rejected.
 - A configured `api_key_env` whose variable is unset fails immediately with the
   variable name, instead of surfacing as a 401 mid-conversation.

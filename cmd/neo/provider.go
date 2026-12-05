@@ -559,6 +559,7 @@ func customSpec(name string, p config.CustomProvider) custom.Spec {
 		APIKeyEnv:      p.APIKeyEnv,
 		DefaultModel:   p.DefaultModel,
 		PromptCacheKey: p.PromptCacheKey,
+		Headers:        p.Headers,
 	}
 }
 

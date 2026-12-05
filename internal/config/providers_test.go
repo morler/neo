@@ -396,3 +396,58 @@ func TestLoad_CustomProviderCompletesBaseURLEndpoint(t *testing.T) {
 		})
 	}
 }
+
+func TestLoad_ParsesCustomProviderHeaders(t *testing.T) {
+	withTempDir(t, func(dir string) {
+		cfg, err := loadYAML(t, dir, `provider: local
+model: m
+providers:
+  local:
+    endpoint: https://gateway.internal/v1
+    api_key_env: LOCAL_KEY
+    headers:
+      x-opencode-session: "{session_id}"
+      X-Tenant: team-a
+`)
+		if err != nil {
+			t.Fatalf("load: %v", err)
+		}
+		p, ok := cfg.ProviderConfig("local")
+		if !ok {
+			t.Fatal("ProviderConfig(local) not found")
+		}
+		if p.Headers["x-opencode-session"] != "{session_id}" || p.Headers["X-Tenant"] != "team-a" {
+			t.Fatalf("headers = %#v", p.Headers)
+		}
+	})
+}
+
+func TestLoad_RejectsInvalidOrManagedCustomProviderHeaders(t *testing.T) {
+	cases := []struct {
+		name   string
+		header string
+	}{
+		{"bad name", "Bad Header: x"},
+		{"managed authorization", "Authorization: Bearer x"},
+		{"managed content type", "Content-Type: text/plain"},
+		{"newline injection", "X-Trace: \"a\\nb\""},
+	}
+	for _, tc := range cases {
+		withTempDir(t, func(dir string) {
+			yaml := `provider: local
+providers:
+  local:
+    endpoint: https://gateway.internal/v1
+    api_key_env: LOCAL_KEY
+    headers:
+      ` + tc.header
+			_, err := loadYAML(t, dir, yaml)
+			if err == nil {
+				t.Fatalf("%s: expected invalid header to fail", tc.name)
+			}
+			if !strings.Contains(err.Error(), "providers.local.headers") {
+				t.Fatalf("%s: error %q does not name the headers field", tc.name, err.Error())
+			}
+		})
+	}
+}

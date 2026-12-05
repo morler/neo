@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -32,6 +33,12 @@ type CustomProvider struct {
 	APIKeyEnv string `yaml:"api_key_env"`
 	// PromptCacheKey enables the optional OpenAI prompt cache routing hint.
 	PromptCacheKey bool `yaml:"prompt_cache_key"`
+	// Headers are extra HTTP headers sent on every request to this backend,
+	// including the catalogue fetch. Values may contain the {session_id}
+	// placeholder, which is expanded to a stable per-client identifier. Some
+	// gateways require one: OpenCode Go rejects requests without
+	// x-opencode-session (HTTP 400 MissingSessionID).
+	Headers map[string]string `yaml:"headers"`
 	// DefaultModel is used when neither `model` nor a saved session supplies
 	// one.
 	DefaultModel string `yaml:"default_model"`
@@ -205,6 +212,12 @@ func (p *CustomProvider) normalize(source, name string) error {
 
 	p.DefaultModel = strings.TrimSpace(p.DefaultModel)
 
+	headers, err := normalizeHeaders(source, name, p.Headers)
+	if err != nil {
+		return err
+	}
+	p.Headers = headers
+
 	seen := make(map[string]struct{}, len(p.Models))
 	models := make([]CustomModel, 0, len(p.Models))
 	for i, m := range p.Models {
@@ -276,4 +289,54 @@ func (c *Config) defaultModelForProvider(provider string) string {
 // running model belongs to the previous provider.
 func (c *Config) DefaultModelFor(provider string) string {
 	return c.defaultModelForProvider(provider)
+}
+
+// normalizeHeaders trims a custom provider's extra headers and rejects the ones
+// net/http would refuse at request time. Validating here means a typo surfaces
+// at startup next to the config file, not as an obscure transport error on the
+// first chat turn. Headers that are managed by the client (Authorization,
+// Content-Type, Host) are rejected too, so a config cannot silently break auth
+// or request framing.
+func normalizeHeaders(source, name string, headers map[string]string) (map[string]string, error) {
+	if len(headers) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(headers))
+	for rawKey, rawValue := range headers {
+		key := strings.TrimSpace(rawKey)
+		if key == "" {
+			return nil, fmt.Errorf("%s: providers.%s.headers has an empty header name", source, name)
+		}
+		canonical := http.CanonicalHeaderKey(key)
+		if !validHeaderName(key) {
+			return nil, fmt.Errorf("%s: providers.%s.headers[%q] is not a valid HTTP header name", source, name, rawKey)
+		}
+		switch canonical {
+		case "Authorization", "Content-Type", "Content-Length", "Host":
+			return nil, fmt.Errorf("%s: providers.%s.headers[%q] is managed by Neo; set api_key_env instead of an Authorization header", source, name, rawKey)
+		}
+		value := strings.TrimSpace(rawValue)
+		if strings.ContainsAny(value, "\r\n") {
+			return nil, fmt.Errorf("%s: providers.%s.headers[%q] must not contain CR or LF", source, name, rawKey)
+		}
+		out[key] = value
+	}
+	return out, nil
+}
+
+// validHeaderName reports whether key is an RFC 7230 token: letters, digits,
+// and the allowed punctuation. net/http panics on anything else.
+func validHeaderName(key string) bool {
+	if key == "" {
+		return false
+	}
+	for _, r := range key {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case strings.ContainsRune("!#$%&'*+-.^_`|~", r):
+		default:
+			return false
+		}
+	}
+	return true
 }

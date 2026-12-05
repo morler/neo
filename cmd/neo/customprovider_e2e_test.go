@@ -36,8 +36,11 @@ type customBackend struct {
 type recordedRequest struct {
 	Path          string
 	Authorization string
-	Model         string
-	Messages      []struct {
+	// Headers holds the full request header set, so a test can assert the
+	// configured extra headers reached the wire.
+	Headers  http.Header
+	Model    string
+	Messages []struct {
 		Role       string            `json:"role"`
 		Content    any               `json:"content"`
 		ToolCallID string            `json:"tool_call_id"`
@@ -47,12 +50,17 @@ type recordedRequest struct {
 	Raw      map[string]any
 }
 
+// customProviderHeaders is empty by default; a test that needs extra request
+// headers sets it before calling customProviderWorkspace.
+var customProviderHeaders string
+
 func (b *customBackend) start(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var recorded recordedRequest
 		recorded.Path = r.URL.Path
 		recorded.Authorization = r.Header.Get("Authorization")
+		recorded.Headers = r.Header.Clone()
 		// A catalogue fetch is a GET with no body; chat calls always send one.
 		if err := json.NewDecoder(r.Body).Decode(&recorded.Raw); err != nil && r.Method != http.MethodGet {
 			t.Errorf("decode request body: %v", err)
@@ -221,6 +229,7 @@ func customProviderWorkspace(t *testing.T, endpoint, apiKeyEnv string) (string, 
 	}
 	b.WriteString("    default_model: qwen3-coder\n")
 	b.WriteString("    models:\n      - id: qwen3-coder\n        name: Qwen3 Coder\n")
+	b.WriteString(customProviderHeaders)
 	// These tests drive the classic surface, whose read_file and bash the stubs
 	// call by name; the default surface is code mode.
 	b.WriteString("features:\n  codemode: classic\n")
@@ -233,6 +242,42 @@ func customProviderWorkspace(t *testing.T, endpoint, apiKeyEnv string) (string, 
 		t.Fatalf("config.Load: %v", err)
 	}
 	return dir, cfg
+}
+
+func TestCustomProviderEndToEnd_ConfiguredHeadersReachRequests(t *testing.T) {
+	customProviderHeaders = "    headers:\n      x-opencode-session: \"{session_id}\"\n      X-Tenant: team-a\n"
+	t.Cleanup(func() { customProviderHeaders = "" })
+
+	backend := &customBackend{respond: func(int) (int, string) { return textResponse("ok") }}
+	server := backend.start(t)
+	_, cfg := customProviderWorkspace(t, server.URL+"/v1", "LOCAL_LLM_API_KEY")
+	t.Setenv("LOCAL_LLM_API_KEY", "secret-key")
+
+	prov, err := checkedProvider(t.Context(), cfg, cfg.Provider)
+	if err != nil {
+		t.Fatalf("checkedProvider: %v", err)
+	}
+	if _, err := prov.Complete(t.Context(), llm.Request{
+		Model:    cfg.Model,
+		Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.ContentBlock{{Type: "text", Text: "hi"}}}},
+	}); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+
+	requests := backend.recorded(t)
+	if len(requests) != 1 {
+		t.Fatalf("requests = %d, want 1", len(requests))
+	}
+	headers := requests[0].Headers
+	if got := headers.Get("x-opencode-session"); got == "" || strings.Contains(got, "{session_id}") {
+		t.Fatalf("x-opencode-session = %q, want an expanded session id", got)
+	}
+	if got := headers.Get("X-Tenant"); got != "team-a" {
+		t.Fatalf("X-Tenant = %q, want team-a", got)
+	}
+	if got := headers.Get("Authorization"); got != "Bearer secret-key" {
+		t.Fatalf("authorization = %q, want the configured key", got)
+	}
 }
 
 func TestCustomProviderEndToEnd_TextTurn(t *testing.T) {

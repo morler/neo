@@ -5,9 +5,13 @@
 package custom
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/owainlewis/neo/internal/llm"
@@ -32,6 +36,12 @@ type Spec struct {
 	PromptCacheKey bool
 	// DefaultModel is used when the session supplies no model.
 	DefaultModel string
+	// Headers are extra request headers the backend requires, applied to both
+	// the chat request and the catalogue fetch. A value may contain the
+	// {session_id} placeholder, which is replaced with the client's stable id.
+	// Some gateways demand one: OpenCode Go answers 400 MissingSessionID when
+	// x-opencode-session is absent.
+	Headers map[string]string
 }
 
 // New builds a chat-completions client for spec. A configured but unset or
@@ -58,6 +68,7 @@ func New(spec Spec) (*chatcompletions.Client, error) {
 		Endpoint:           endpoint,
 		DefaultModel:       strings.TrimSpace(spec.DefaultModel),
 		SendPromptCacheKey: spec.PromptCacheKey,
+		Headers:            expandHeaders(spec.Headers),
 		HTTP:               retry.NewHTTPClient(),
 		MaxRetries:         4,
 		BaseDelay:          500 * time.Millisecond,
@@ -106,3 +117,44 @@ func chatCompletionsEndpoint(endpoint string) string {
 
 // ensure the constructor satisfies the provider interface at compile time.
 var _ llm.Provider = (*chatcompletions.Client)(nil)
+
+// SessionIDPlaceholder is replaced in configured header values with a stable
+// identifier for this client. OpenCode Go uses it to route a conversation's
+// requests to the same backend and to reuse its prompt cache.
+const SessionIDPlaceholder = "{session_id}"
+
+// expandHeaders returns a copy of headers with SessionIDPlaceholder replaced.
+// The copy keeps the caller's spec untouched, so the same spec can build more
+// than one client.
+func expandHeaders(headers map[string]string) map[string]string {
+	if len(headers) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(headers))
+	for key, value := range headers {
+		out[key] = strings.ReplaceAll(value, SessionIDPlaceholder, sessionID())
+	}
+	return out
+}
+
+// sessionID returns a random, stable-per-process identifier. It is generated
+// once so reconnects and retries reuse the same routing hint, which is what the
+// header is for; Neo has no cross-process session key at the provider layer.
+func sessionID() string {
+	sessionOnce.Do(func() {
+		var raw [8]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			// A random id is a routing hint, not a security token. Falling back
+			// to the PID keeps the header present and non-empty.
+			generatedSessionID = "neo-" + strconv.Itoa(os.Getpid())
+			return
+		}
+		generatedSessionID = "neo-" + hex.EncodeToString(raw[:])
+	})
+	return generatedSessionID
+}
+
+var (
+	sessionOnce        sync.Once
+	generatedSessionID string
+)

@@ -201,3 +201,60 @@ func TestNewCompletesBaseURLEndpoint(t *testing.T) {
 		t.Fatalf("path = %q, want /v1/chat/completions", gotPath)
 	}
 }
+
+func TestNewAppliesConfiguredHeadersAndExpandsSessionID(t *testing.T) {
+	t.Setenv("LOCAL_LLM_API_KEY", "secret-key")
+
+	var gotSession, gotExtra string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotSession = r.Header.Get("x-opencode-session")
+		gotExtra = r.Header.Get("X-Tenant")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`))
+	}))
+	defer server.Close()
+
+	client, err := New(Spec{
+		Name:      "opencode-go",
+		Endpoint:  server.URL,
+		APIKeyEnv: "LOCAL_LLM_API_KEY",
+		Headers: map[string]string{
+			"x-opencode-session": SessionIDPlaceholder,
+			"X-Tenant":           "team-a",
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	client.HTTP = server.Client()
+	if _, err := client.Complete(context.Background(), chatRequest()); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if gotSession == "" || strings.Contains(gotSession, SessionIDPlaceholder) {
+		t.Fatalf("x-opencode-session = %q, want an expanded id", gotSession)
+	}
+	if gotExtra != "team-a" {
+		t.Fatalf("X-Tenant = %q, want the literal configured value", gotExtra)
+	}
+}
+
+func TestConfiguredHeadersKeepAuthorizationFromAPIKey(t *testing.T) {
+	t.Setenv("LOCAL_LLM_API_KEY", "secret-key")
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`))
+	}))
+	defer server.Close()
+
+	client, err := New(Spec{Name: "local", Endpoint: server.URL, APIKeyEnv: "LOCAL_LLM_API_KEY", Headers: map[string]string{"X-Trace": "1"}})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	client.HTTP = server.Client()
+	if _, err := client.Complete(context.Background(), chatRequest()); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if gotAuth != "Bearer secret-key" {
+		t.Fatalf("authorization = %q, want the api key", gotAuth)
+	}
+}
