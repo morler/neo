@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ import (
 	"github.com/owainlewis/neo/internal/skills"
 	"github.com/owainlewis/neo/internal/subagent"
 	"github.com/owainlewis/neo/internal/tools"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 	"github.com/owainlewis/neo/internal/tui"
 	"github.com/owainlewis/neo/internal/workflow"
 	"github.com/owainlewis/neo/internal/workspace"
@@ -515,13 +517,34 @@ func printVersion(w io.Writer) {
 	fmt.Fprintf(w, "neo version %s\n", Version)
 }
 
-func newRegistry(cwd, root string, extra ...tools.Tool) *tools.Registry {
+func newRegistry(cwd, root string, archive outputarchive.Store, extra ...tools.Tool) *tools.Registry {
 	base := []tools.Tool{
-		tools.Bash{Timeout: tools.DefaultBashTimeout, CWD: cwd},
+		tools.Bash{Timeout: tools.DefaultBashTimeout, CWD: cwd, Archive: archive},
 		tools.Grep{Root: root},
 		tools.Glob{Root: root},
 	}
 	return tools.NewRegistry(append(append(base, tools.NewFileTools()...), extra...)...)
+}
+
+// sessionArchive returns the output archive for one saved chat session. An
+// unsaved session has no private directory, so oversized output keeps the old
+// rerun-only marker rather than writing to a shared location.
+func sessionArchive(store *session.Store, sess *session.Session) outputarchive.Store {
+	if store == nil || sess == nil || sess.Metadata.ID == "" {
+		return outputarchive.Store{}
+	}
+	return outputarchive.New(filepath.Join(store.Dir(), "archive", sess.Metadata.ID))
+}
+
+// headlessArchive returns a per-run archive directory derived from the default
+// sessions root. A headless run has no session id, so the directory is keyed by
+// run identity at creation time rather than by a persisted session.
+func headlessArchive() outputarchive.Store {
+	dir, err := session.DefaultDir()
+	if err != nil {
+		return outputarchive.Store{}
+	}
+	return outputarchive.New(filepath.Join(dir, "archive", "headless"))
 }
 
 // registryFor is the composition root's single decision about the tool surface.
@@ -535,7 +558,7 @@ func newRegistry(cwd, root string, extra ...tools.Tool) *tools.Registry {
 // Classic mode keeps the per-action tools for a session that wants them. The
 // script tool is still there when features.script is on, but nothing depends on
 // it, and bash names it from the place the model reads before choosing a tool.
-func registryFor(cfg *config.Config, cwd, root string, extra ...tools.Tool) *tools.Registry {
+func registryFor(cfg *config.Config, cwd, root string, archive outputarchive.Store, extra ...tools.Tool) *tools.Registry {
 	scripted := cfg == nil || cfg.ScriptEnabled()
 	var decide tools.Decide
 	if cfg != nil && cfg.DecisionModel.Provider != "" {
@@ -551,6 +574,7 @@ func registryFor(cfg *config.Config, cwd, root string, extra ...tools.Tool) *too
 			tools.Glob{Root: root, Absolute: true},
 		}, tools.NewFileTools()...)
 		code := tools.NewScript(codeFiles)
+		code.Archive = archive
 		code.Decide = decide
 		code.CodeMode = true
 		code.CWD = cwd
@@ -582,6 +606,7 @@ func registryFor(cfg *config.Config, cwd, root string, extra ...tools.Tool) *too
 	}, files...)
 	if scripted {
 		script := tools.NewScript(files)
+		script.Archive = archive
 		script.Decide = decide
 		base = append(base, script)
 	}
@@ -923,7 +948,7 @@ func headlessAgent(ctx context.Context, cfg *config.Config, prov llm.Provider, m
 	if !ok {
 		return nil, "", false
 	}
-	reg := registryFor(cfg, cwd, root)
+	reg := registryFor(cfg, cwd, root, headlessArchive())
 	if len(reg.Names()) == 0 {
 		fmt.Fprintf(streams.err, "neo run: features.script is false in %s mode, which leaves this session with no tools: set features.script: true, or use features.codemode: classic for bash and the file tools\n", surfaceName(cfg))
 		return nil, "", false
@@ -1286,6 +1311,7 @@ type chatRuntime struct {
 	// the extra tools the session added.
 	cwd     string
 	root    string
+	archive outputarchive.Store
 	extra   []tools.Tool
 	profile profile.Profile
 	sk      []skills.Skill
@@ -1342,9 +1368,10 @@ func buildChatRuntime(ctx context.Context, store *session.Store, cfg *config.Con
 	if goalWarning != "" {
 		fmt.Fprintln(streams.err, goalWarning)
 	}
-	events, extra, agentRunner, followsCoordinator := chatExtraTools(ctx, cfg, prov, model, cwd, root, goalManager)
+	archive := sessionArchive(store, sess)
+	events, extra, agentRunner, followsCoordinator := chatExtraTools(ctx, cfg, prov, model, cwd, root, goalManager, archive)
 
-	reg := registryFor(cfg, cwd, root, extra...)
+	reg := registryFor(cfg, cwd, root, sessionArchive(store, sess), extra...)
 	// Skills are loaded once: the catalog is advertised in the system prompt
 	// (via chatSystem), and the same slice drives $name and /name expansion in
 	// the TUI.
@@ -1397,6 +1424,7 @@ func buildChatRuntime(ctx context.Context, store *session.Store, cfg *config.Con
 		sk: sk,
 		runtime: &chatRuntime{
 			beforeReplace:            beforeReplace,
+			archive:                  archive,
 			cfg:                      cfg,
 			ag:                       ag,
 			goal:                     goalManager,
@@ -1482,7 +1510,7 @@ func ensureChatSession(ctx context.Context, store *session.Store, sess *session.
 // node 0) so it can spawn amnesiac subagents with self-contained prompts
 // directly from the conversation. Sequencing is the agent's judgment, not a
 // stored workflow artifact.
-func chatExtraTools(ctx context.Context, cfg *config.Config, prov llm.Provider, model, cwd, root string, goalManager *goal.Manager) (chatEventStreams, []tools.Tool, *subagent.AgentRunner, bool) {
+func chatExtraTools(ctx context.Context, cfg *config.Config, prov llm.Provider, model, cwd, root string, goalManager *goal.Manager, archive outputarchive.Store) (chatEventStreams, []tools.Tool, *subagent.AgentRunner, bool) {
 	wf := make(chan workflow.Event, 128)
 	extra := []tools.Tool{workflow.Tool{Events: wf}, goal.Tool{Manager: goalManager}}
 	events := chatEventStreams{workflow: wf}
@@ -1492,7 +1520,7 @@ func chatExtraTools(ctx context.Context, cfg *config.Config, prov llm.Provider, 
 		workerProvider, workerModel, follows := subagentBackend(ctx, cfg, prov, model)
 		followsCoordinator = follows
 		var at subagent.AgentTool
-		at, events.subagent, agentRunner = chatAgentTool(workerProvider, workerModel, cwd, root, cfg)
+		at, events.subagent, agentRunner = chatAgentTool(workerProvider, workerModel, cwd, root, cfg, archive)
 		extra = append(extra, at)
 	}
 	return events, extra, agentRunner, followsCoordinator
@@ -1528,7 +1556,7 @@ func (r *chatRuntime) switchCodeMode(on bool) error {
 	}
 
 	r.cfg.SetScript(on)
-	reg := registryFor(r.cfg, r.cwd, r.root, r.extra...)
+	reg := registryFor(r.cfg, r.cwd, r.root, r.archive, r.extra...)
 	system, blocks := chatSystem(r.cfg, r.cwd, r.sk, r.profile, reg, io.Discard)
 	if err := r.ag.SetTools(reg); err != nil {
 		r.cfg.SetScript(previous)
@@ -1544,7 +1572,7 @@ func (r *chatRuntime) switchCodeMode(on bool) error {
 		// Put the old capability back before reporting, or the session would
 		// claim a setting the next start would not reproduce.
 		r.cfg.SetScript(previous)
-		reg = registryFor(r.cfg, r.cwd, r.root, r.extra...)
+		reg = registryFor(r.cfg, r.cwd, r.root, r.archive, r.extra...)
 		system, blocks = chatSystem(r.cfg, r.cwd, r.sk, r.profile, reg, io.Discard)
 		_ = r.ag.SetTools(reg)
 		r.ag.SetPrompt(system, blocks)

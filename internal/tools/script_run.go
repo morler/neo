@@ -14,6 +14,8 @@ import (
 
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/engine"
+
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 )
 
 // DefaultRunTimeout bounds one program a script starts. A script that runs
@@ -38,7 +40,7 @@ type runResult struct {
 // Output is capped at MaxOutputBytes by keeping the middle out and both ends in:
 // a failing test prints its error last, and a build prints its first error
 // first, so a prefix-only cut would drop the one line that matters.
-func runBounded(ctx context.Context, dir string, argv []string, timeout time.Duration) (runResult, error) {
+func runBounded(ctx context.Context, dir string, argv []string, timeout time.Duration, archive outputarchive.Store) (runResult, error) {
 	if len(argv) == 0 {
 		return runResult{}, errors.New("run needs a program name")
 	}
@@ -54,8 +56,8 @@ func runBounded(ctx context.Context, dir string, argv []string, timeout time.Dur
 		cmd.Dir = dir
 	}
 	configureProcessGroup(cmd)
-	stdout := newBoundedOutput(MaxOutputBytes)
-	stderr := newBoundedOutput(MaxOutputBytes)
+	stdout := newBoundedOutput(MaxOutputBytes, archive)
+	stderr := newBoundedOutput(MaxOutputBytes, archive)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
@@ -97,7 +99,7 @@ func runBounded(ctx context.Context, dir string, argv []string, timeout time.Dur
 // executes.
 func (s Script) runHost(ctx context.Context) func(argv []string, timeout time.Duration) (runResult, error) {
 	return func(argv []string, timeout time.Duration) (runResult, error) {
-		return runBounded(ctx, s.CWD, argv, timeout)
+		return runBounded(ctx, s.CWD, argv, timeout, s.Archive)
 	}
 }
 
@@ -149,7 +151,7 @@ func (s Script) runTool(ctx context.Context, calls *subCallCounter) moejs.Native
 		// root decides whether the script exists at all. There is deliberately no
 		// per-command approval here: Neo does not parse programs, so a matcher
 		// that saw them could only look like containment it does not provide.
-		result, runErr := runBounded(ctx, s.runDir(dir), argv, timeout)
+		result, runErr := runBounded(ctx, s.runDir(dir), argv, timeout, s.Archive)
 		if runErr != nil {
 			report(runErr.Error(), true)
 			return engine.Undefined(), runErr

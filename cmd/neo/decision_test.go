@@ -21,6 +21,7 @@ import (
 	"github.com/owainlewis/neo/internal/profile"
 	"github.com/owainlewis/neo/internal/session"
 	"github.com/owainlewis/neo/internal/subagent"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 )
 
 const decisionArguments = `{"state":"fruit: pear","questions":[{"name":"fruit","instructions":"Is it a pear?","choices":[{"value":"yes","description":"It is"},{"value":"no","description":"It is not"}]}]}`
@@ -131,7 +132,7 @@ func TestDecisionToolDoesNotReachSubagents(t *testing.T) {
 			Input: map[string]any{"source": "typeof tools.decide"}}}, StopReason: "tool_use"},
 		llmtest.Text("done"),
 	}}
-	worker, _, _ := chatAgentTool(fake, cfg.Model, dir, dir, cfg)
+	worker, _, _ := chatAgentTool(fake, cfg.Model, dir, dir, cfg, outputarchive.Store{})
 	for _, mode := range []subagent.AgentMode{subagent.AgentModeInspect, subagent.AgentModeWork} {
 		result, err := worker.Run(t.Context(), map[string]any{"prompt": "synthetic task", "mode": string(mode)})
 		if err != nil || !strings.Contains(result, `"ok":true`) {

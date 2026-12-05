@@ -191,6 +191,15 @@ same cap as a backstop for any tool that does not bound itself. A single line
 longer than the limit cannot be read by `read_file`, since pagination cuts on
 line boundaries; use `bash` for that.
 
+When a `bash` or `script` result exceeds the cap in a session with a private
+directory, Neo writes the complete output under that session's `tool-outputs/`
+directory and appends `Full output saved to <path>` to the preview. The file is
+named by a SHA-256 digest, stored with `0600` permissions, verified on reuse,
+and shared when two outputs are identical. Identical output from a headless run
+shares one per-run directory. Read the file with `read_file` only when the
+preview is insufficient, and use `offset`/`limit` to take the range you need.
+Without a session directory the older rerun-only marker is kept.
+
 ## Script error hints
 
 `script` reports the failure class (`script has a syntax error`, `script threw`,

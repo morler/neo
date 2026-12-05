@@ -11,6 +11,7 @@ import (
 	"github.com/owainlewis/neo/internal/compact"
 	"github.com/owainlewis/neo/internal/llm"
 	"github.com/owainlewis/neo/internal/tools"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 )
 
 // inspectUnknownToolNote explains a missing tool an inspect child asked for.
@@ -59,6 +60,9 @@ type AgentRunner struct {
 	// CodeMode gives children the same code-first surface the coordinator has:
 	// one code tool with run() instead of bash and the per-action file tools.
 	CodeMode bool
+	// Archive stores oversized tool output for the session the children share.
+	// The zero value keeps the rerun-only marker.
+	Archive outputarchive.Store
 	// Effort is the reasoning effort inherited by each worker. It follows the
 	// coordinator's setting, like the provider and model do, so a high-effort
 	// session does not silently spawn low-effort children. The runner copies it
@@ -210,6 +214,7 @@ func (r *AgentRunner) registryWithOptions(dir string, opts RunOptions) *tools.Re
 			tools.Glob{Root: r.Root, Absolute: true},
 		}, files[2:]...)
 		code := tools.NewScript(codeFiles)
+		code.Archive = r.Archive
 		code.CodeMode = true
 		code.CWD = dir
 		code.Session = &tools.ScriptSession{}
@@ -221,9 +226,11 @@ func (r *AgentRunner) registryWithOptions(dir string, opts RunOptions) *tools.Re
 		// the same filter, so their surface is unchanged.
 		base = append([]tools.Tool{code}, files...)
 	} else {
-		base = append([]tools.Tool{tools.Bash{Timeout: bashTimeout, CWD: dir, ScriptAvailable: r.Script}}, files...)
+		base = append([]tools.Tool{tools.Bash{Timeout: bashTimeout, CWD: dir, ScriptAvailable: r.Script, Archive: r.Archive}}, files...)
 		if r.Script {
-			base = append(base, tools.NewScript(files))
+			script := tools.NewScript(files)
+			script.Archive = r.Archive
+			base = append(base, script)
 		}
 	}
 

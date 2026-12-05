@@ -14,6 +14,7 @@ import (
 	"github.com/owainlewis/neo/internal/skills"
 	"github.com/owainlewis/neo/internal/subagent"
 	"github.com/owainlewis/neo/internal/tools"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 	"github.com/owainlewis/neo/internal/workflow"
 )
 
@@ -60,7 +61,7 @@ const fixedFloorByteBudget = 8_500
 const scriptFloorByteBudget = 10_000
 
 func TestChatSystemPromptSizeBudgets(t *testing.T) {
-	headless, _ := chatSystem(&config.Config{}, "", nil, profile.Profile{}, newRegistry("", ""), io.Discard)
+	headless, _ := chatSystem(&config.Config{}, "", nil, profile.Profile{}, newRegistry("", "", outputarchive.Store{}), io.Discard)
 	if len(headless) > corePromptByteBudget {
 		t.Fatalf("always-loaded prompt = %d bytes, budget = %d", len(headless), corePromptByteBudget)
 	}
@@ -225,7 +226,7 @@ func TestScriptFloorBudget(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Features.Script = &on
 	cfg.Features.CodeMode = config.CodeModeClassic
-	reg := registryFor(cfg, "", "", workflow.Tool{}, subagent.AgentTool{}, goal.Tool{})
+	reg := registryFor(cfg, "", "", outputarchive.Store{}, workflow.Tool{}, subagent.AgentTool{}, goal.Tool{})
 	schemas, err := json.Marshal(reg.Specs())
 	if err != nil {
 		t.Fatalf("marshal tool specs: %v", err)
@@ -246,7 +247,7 @@ func TestScriptToolIsOnByDefault(t *testing.T) {
 	if !(&config.Config{}).ScriptEnabled() {
 		t.Fatal("script tool is disabled by default")
 	}
-	if _, ok := registryFor(&config.Config{}, "", "").Get("script"); !ok {
+	if _, ok := registryFor(&config.Config{}, "", "", outputarchive.Store{}).Get("script"); !ok {
 		t.Fatal("default registry has no script tool")
 	}
 }
@@ -259,11 +260,11 @@ func TestBashHintFollowsTheScriptTool(t *testing.T) {
 	withoutScript := &config.Config{Features: config.Features{CodeMode: config.CodeModeClassic, Script: new(bool)}}
 	withScript := &config.Config{Features: config.Features{CodeMode: config.CodeModeClassic}}
 
-	plainBash, ok := registryFor(withoutScript, "", "").Get("bash")
+	plainBash, ok := registryFor(withoutScript, "", "", outputarchive.Store{}).Get("bash")
 	if !ok {
 		t.Fatal("classic registry without script has no bash")
 	}
-	scriptedBash, ok := registryFor(withScript, "", "").Get("bash")
+	scriptedBash, ok := registryFor(withScript, "", "", outputarchive.Store{}).Get("bash")
 	if !ok {
 		t.Fatal("classic registry with script has no bash")
 	}
@@ -293,8 +294,8 @@ func TestScriptTieBreakReachesTheClassicPromptOnly(t *testing.T) {
 
 	classicOff := &config.Config{Features: config.Features{CodeMode: config.CodeModeClassic, Script: new(bool)}}
 	classicOn := &config.Config{Features: config.Features{CodeMode: config.CodeModeClassic}}
-	plain, _ := chatSystem(classicOff, "", nil, profile.Profile{}, registryFor(classicOff, "", ""), io.Discard)
-	scripted, _ := chatSystem(classicOn, "", nil, profile.Profile{}, registryFor(classicOn, "", ""), io.Discard)
+	plain, _ := chatSystem(classicOff, "", nil, profile.Profile{}, registryFor(classicOff, "", "", outputarchive.Store{}), io.Discard)
+	scripted, _ := chatSystem(classicOn, "", nil, profile.Profile{}, registryFor(classicOn, "", "", outputarchive.Store{}), io.Discard)
 
 	// chatSystem appends environment and project sections after the
 	// instructions, so the tail is found in the body rather than compared to the
@@ -352,7 +353,7 @@ const codeModeFloorByteBudget = 3_500
 // are both different, so folding it into one number would hide which moved.
 func TestCodeModeFloorBudget(t *testing.T) {
 	cfg := &config.Config{}
-	reg := registryFor(cfg, "", "")
+	reg := registryFor(cfg, "", "", outputarchive.Store{})
 	schemas, err := json.Marshal(reg.Specs())
 	if err != nil {
 		t.Fatalf("marshal tool specs: %v", err)
@@ -370,7 +371,7 @@ func TestCodeModeFloorBudget(t *testing.T) {
 // from a single-tool session: writing code does not mean giving up delegation,
 // goals or the checklist, so the tools the caller passes in must survive.
 func TestCodeModeKeepsTheCoordinatingTools(t *testing.T) {
-	names := registryFor(&config.Config{}, "", "", workflow.Tool{}, subagent.AgentTool{}, goal.Tool{}).Names()
+	names := registryFor(&config.Config{}, "", "", outputarchive.Store{}, workflow.Tool{}, subagent.AgentTool{}, goal.Tool{}).Names()
 	want := []string{"agent", "goal", "script", "workflow"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("code-mode tools = %v, want %v", names, want)
@@ -382,7 +383,7 @@ func TestCodeModeKeepsTheCoordinatingTools(t *testing.T) {
 func TestClassicModeKeepsThePerActionTools(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Features.CodeMode = config.CodeModeClassic
-	names := registryFor(cfg, "", "").Names()
+	names := registryFor(cfg, "", "", outputarchive.Store{}).Names()
 	for _, want := range []string{"bash", "read_file", "write_file", "edit_file", "grep", "glob", "script"} {
 		if !slices.Contains(names, want) {
 			t.Fatalf("classic tools = %v, want %q", names, want)
@@ -396,7 +397,7 @@ func TestClassicModeKeepsThePerActionTools(t *testing.T) {
 // cannot make.
 func TestCodeModePromptDropsTheBatchingRule(t *testing.T) {
 	cfg := &config.Config{}
-	prompt, _ := chatSystem(cfg, "", nil, profile.Profile{}, registryFor(cfg, "", ""), io.Discard)
+	prompt, _ := chatSystem(cfg, "", nil, profile.Profile{}, registryFor(cfg, "", "", outputarchive.Store{}), io.Discard)
 
 	if strings.Contains(prompt, "Issue independent reads") {
 		t.Fatal("the code-mode prompt still asks for independent top-level calls")

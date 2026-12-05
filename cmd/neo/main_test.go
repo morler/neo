@@ -22,6 +22,7 @@ import (
 	"github.com/owainlewis/neo/internal/llm/openrouter"
 	"github.com/owainlewis/neo/internal/profile"
 	"github.com/owainlewis/neo/internal/session"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 )
 
 func TestModelChoices_OpenAISubscriptionOnlyListsSupportedCodexModel(t *testing.T) {
@@ -589,7 +590,7 @@ func TestParseHeadlessArgsRejectsRemovedPermissionFlag(t *testing.T) {
 }
 
 func TestHeadlessRegistryIncludesWritableTools(t *testing.T) {
-	names := newRegistry(t.TempDir(), t.TempDir()).Names()
+	names := newRegistry(t.TempDir(), t.TempDir(), outputarchive.Store{}).Names()
 	for _, want := range []string{"bash", "edit_file", "write_file"} {
 		found := false
 		for _, name := range names {

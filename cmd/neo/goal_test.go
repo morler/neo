@@ -13,13 +13,14 @@ import (
 	"github.com/owainlewis/neo/internal/profile"
 	"github.com/owainlewis/neo/internal/session"
 	"github.com/owainlewis/neo/internal/tools"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 	"github.com/owainlewis/neo/internal/workflow"
 )
 
 // goalChatRegistry mirrors the interactive chat registry with the goal tool
 // included, so prompt tests see what a chat session actually gets.
 func goalChatRegistry() *tools.Registry {
-	return newRegistry("", "", workflow.Tool{}, goal.Tool{})
+	return newRegistry("", "", outputarchive.Store{}, workflow.Tool{}, goal.Tool{})
 }
 
 func TestChatRegistryIncludesTheGoalTool(t *testing.T) {
@@ -31,14 +32,14 @@ func TestChatRegistryIncludesTheGoalTool(t *testing.T) {
 func TestHeadlessRegistryHasNoGoalTool(t *testing.T) {
 	// Headless runs take no interactive control input, so a goal tool there
 	// would invite state the user cannot observe or steer.
-	if _, ok := newRegistry(t.TempDir(), t.TempDir()).Get("goal"); ok {
+	if _, ok := newRegistry(t.TempDir(), t.TempDir(), outputarchive.Store{}).Get("goal"); ok {
 		t.Fatal("headless registry registered the goal tool")
 	}
 }
 
 func TestGoalCapabilityGuidanceIsScopedToTheRegisteredTool(t *testing.T) {
 	cfg := &config.Config{}
-	headless, _ := chatSystem(cfg, t.TempDir(), nil, profile.Profile{}, newRegistry("", ""), io.Discard)
+	headless, _ := chatSystem(cfg, t.TempDir(), nil, profile.Profile{}, newRegistry("", "", outputarchive.Store{}), io.Discard)
 	if strings.Contains(headless, "# Standing goal") || strings.Contains(headless, "goal tool") {
 		t.Fatalf("headless prompt describes a goal tool it does not have:\n%s", headless)
 	}

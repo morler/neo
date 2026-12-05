@@ -8,6 +8,7 @@ import (
 
 	"github.com/owainlewis/neo/internal/config"
 	"github.com/owainlewis/neo/internal/tools"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 )
 
 // TestReadFileRawOnEverySurface pins where read_file's raw option is reachable.
@@ -40,7 +41,7 @@ func TestReadFileRawOnEverySurface(t *testing.T) {
 			cfg := keylessConfig()
 			cfg.Features.CodeMode = c.codeMode
 			cfg.SetScript(c.script)
-			reg := registryFor(cfg, dir, dir)
+			reg := registryFor(cfg, dir, dir, outputarchive.Store{})
 
 			var topLevel, scripted bool
 			for _, name := range reg.Names() {

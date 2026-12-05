@@ -14,6 +14,7 @@ import (
 	"github.com/MoeForge/moejs/engine"
 
 	"github.com/owainlewis/neo/internal/llm"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 )
 
 // scriptSourceKey is the JS binding the model's source is loaded into, so the
@@ -87,6 +88,10 @@ type Script struct {
 	// allocates past it stops with a typed error rather than being killed by the
 	// host after the machine is already under pressure.
 	MemoryLimit int64
+
+	// Archive stores oversized results so the model can read what a preview
+	// omitted. The zero value keeps the previous rerun-only marker.
+	Archive outputarchive.Store
 
 	// CWD is where run() starts programs. Empty means the process's own
 	// working directory, which is what a session usually wants.
@@ -260,6 +265,12 @@ func (s Script) limitOutput(result string) (string, error) {
 	originalLines := strings.Count(result, "\n") + 1
 	marker := fmt.Sprintf("\n\n[tool output truncated: original %d bytes across %d lines; showing first %d bytes. Re-run the tool with narrower output to inspect the rest.]",
 		originalBytes, originalLines, MaxOutputBytes)
+	if s.Archive.Enabled() {
+		if path, _, err := s.Archive.Save([]byte(result)); err == nil {
+			marker = outputarchive.Marker(path, originalBytes, originalLines, MaxOutputBytes,
+				strings.Count(result[:MaxOutputBytes], "\n")+1, "first")
+		}
+	}
 	keep := MaxOutputBytes - len(marker)
 	if keep <= 0 {
 		return trimToBytes(marker, MaxOutputBytes), nil

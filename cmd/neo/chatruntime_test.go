@@ -18,6 +18,7 @@ import (
 	"github.com/owainlewis/neo/internal/session"
 	"github.com/owainlewis/neo/internal/subagent"
 	"github.com/owainlewis/neo/internal/tools"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 )
 
 // These tests cover the chat runtime: the assembly that happens once before the
@@ -94,7 +95,7 @@ func chatRuntimeFor(cfg *config.Config) *chatRuntime {
 		Provider: &llmtest.FakeProvider{},
 		// Built through the composition root so the fixture's tool surface is the
 		// one a session actually gets, which is what /codemode switches.
-		Tools: registryFor(cfg, "", ""),
+		Tools: registryFor(cfg, "", "", outputarchive.Store{}),
 	})
 	return &chatRuntime{
 		cfg:            cfg,
@@ -130,7 +131,7 @@ func TestInteractiveSurfaceIsNeverEmpty(t *testing.T) {
 
 				// Rebuild from the runtime the way /codemode does, which is the exact
 				// path that would install an empty tool list mid-session.
-				names := registryFor(cfg, rt.runtime.cwd, rt.runtime.root, rt.runtime.extra...).Names()
+				names := registryFor(cfg, rt.runtime.cwd, rt.runtime.root, rt.runtime.archive, rt.runtime.extra...).Names()
 				if len(names) == 0 {
 					t.Fatalf("interactive session on %s/script=%v was built with no tools", surface, script)
 				}
@@ -257,13 +258,13 @@ func TestChatExtraToolsRegistersTheAgentToolOnlyWithACWD(t *testing.T) {
 	}
 	cwd := t.TempDir()
 
-	events, extra, runner, follows := chatExtraTools(context.Background(), cfg, &llmtest.FakeProvider{}, "qwen3-coder", cwd, cwd, mgr)
+	events, extra, runner, follows := chatExtraTools(context.Background(), cfg, &llmtest.FakeProvider{}, "qwen3-coder", cwd, cwd, mgr, outputarchive.Store{})
 	if events.workflow == nil || events.subagent == nil || len(extra) != 3 || runner == nil || !follows {
 		t.Fatalf("with cwd: workflow=%v subagent=%v extra=%d runner=%v follows=%v",
 			events.workflow != nil, events.subagent != nil, len(extra), runner != nil, follows)
 	}
 
-	events, extra, runner, follows = chatExtraTools(context.Background(), cfg, &llmtest.FakeProvider{}, "qwen3-coder", "", "", mgr)
+	events, extra, runner, follows = chatExtraTools(context.Background(), cfg, &llmtest.FakeProvider{}, "qwen3-coder", "", "", mgr, outputarchive.Store{})
 	if events.workflow == nil || len(extra) != 2 || runner != nil || follows {
 		t.Fatalf("without cwd: workflow=%v extra=%d runner=%v follows=%v", events.workflow != nil, len(extra), runner != nil, follows)
 	}
@@ -283,7 +284,7 @@ func TestChatExtraToolsKeepsAConfiguredWorkerBackendIndependent(t *testing.T) {
 	mgr, _ := chatGoalManager(nil, cfg)
 	cwd := t.TempDir()
 
-	_, extra, runner, follows := chatExtraTools(context.Background(), cfg, &llmtest.FakeProvider{}, "qwen3-coder", cwd, cwd, mgr)
+	_, extra, runner, follows := chatExtraTools(context.Background(), cfg, &llmtest.FakeProvider{}, "qwen3-coder", cwd, cwd, mgr, outputarchive.Store{})
 	if len(extra) != 3 || runner == nil {
 		t.Fatalf("extra=%d runner=%v", len(extra), runner != nil)
 	}
@@ -700,7 +701,7 @@ func TestChatExtraToolsStreamCarriesChildActivity(t *testing.T) {
 		t.Fatalf("goal manager warning: %s", warning)
 	}
 	cwd := t.TempDir()
-	events, extra, _, _ := chatExtraTools(context.Background(), cfg, &llmtest.FakeProvider{}, "qwen3-coder", cwd, cwd, mgr)
+	events, extra, _, _ := chatExtraTools(context.Background(), cfg, &llmtest.FakeProvider{}, "qwen3-coder", cwd, cwd, mgr, outputarchive.Store{})
 	if events.subagent == nil {
 		t.Fatal("subagent stream is nil")
 	}

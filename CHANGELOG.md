@@ -6,6 +6,12 @@ All notable changes to Neo will be documented in this file.
 
 ### Fixed
 
+- `bash` and `script` results that exceed `MaxOutputBytes` now save the complete
+  output in the session's private `tool-outputs/` directory and name its path in
+  the truncation marker, so omitted bytes can be read back without rerunning a
+  possibly state-changing command. Files are content-addressed, verified on
+  reuse, and written with `0600` permissions. Sessions without a private
+  directory keep the previous rerun-only marker (#175).
 - `run(argv, {})` now uses the default working directory and timeout, just like
   `run(argv)` (#157).
 

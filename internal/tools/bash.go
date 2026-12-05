@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/owainlewis/neo/internal/llm"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 )
 
 // MaxBashOutputBytes bounds command output in memory while leaving enough of
@@ -45,6 +46,9 @@ const bashScriptHint = " When the next step depends on this output, do it inside
 type Bash struct {
 	Timeout time.Duration
 	CWD     string
+	// Archive stores oversized output so the model can read what a preview
+	// omitted. The zero value keeps the previous rerun-only marker.
+	Archive outputarchive.Store
 	// ScriptAvailable adds the hint that one script call can act on this
 	// command's output. It is set by the composition root that registers the
 	// script tool, so a session without that tool pays nothing for the hint.
@@ -181,7 +185,7 @@ func (b Bash) execute(ctx context.Context, cmd string, timeout time.Duration) (b
 		c.Dir = b.CWD
 	}
 	configureProcessGroup(c)
-	buf := newBoundedOutput(MaxBashOutputBytes)
+	buf := newBoundedOutput(MaxBashOutputBytes, b.Archive)
 	c.Stdout = &buf
 	c.Stderr = &buf
 	if err := c.Start(); err != nil {
@@ -237,18 +241,26 @@ func commandError(runErr, ctxErr, parentErr error, stopped, timeout time.Duratio
 	return runErr
 }
 
+// outputMarkerReserve leaves room for the recovery marker inside the cap.
+const outputMarkerReserve = 512
+
 type boundedOutput struct {
 	mu      sync.Mutex
 	limit   int
 	headCap int
 	head    []byte
 	tail    []byte
+	// full keeps every byte written so an over-budget result can be archived
+	// instead of silently losing the middle. It is populated only at the two
+	// output boundaries; nothing else in the transcript sees it.
+	full    []byte
 	total   int
+	archive outputarchive.Store
 }
 
-func newBoundedOutput(limit int) boundedOutput {
+func newBoundedOutput(limit int, archive outputarchive.Store) boundedOutput {
 	headCap := limit / 2
-	return boundedOutput{limit: limit, headCap: headCap}
+	return boundedOutput{limit: limit, headCap: headCap, archive: archive}
 }
 
 func (b *boundedOutput) Write(p []byte) (int, error) {
@@ -256,6 +268,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	defer b.mu.Unlock()
 
 	n := len(p)
+	b.full = append(b.full, p...)
 	b.total += n
 	if remaining := b.headCap - len(b.head); remaining > 0 {
 		keep := min(remaining, len(p))
@@ -265,7 +278,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	if len(p) > 0 {
 		// Reserve space for the truncation marker so String always remains
 		// below the advertised limit.
-		tailCap := max(0, b.limit-b.headCap-256)
+		tailCap := max(0, b.limit-b.headCap-outputMarkerReserve)
 		if len(p) >= tailCap {
 			b.tail = append(b.tail[:0], p[len(p)-tailCap:]...)
 		} else {
@@ -286,9 +299,16 @@ func (b *boundedOutput) String() string {
 		return string(append(append([]byte(nil), b.head...), b.tail...))
 	}
 	omitted := b.total - len(b.head) - len(b.tail)
+	label := fmt.Sprintf("first %d and last %d bytes", len(b.head), len(b.tail))
 	marker := fmt.Sprintf("\n\n[bash output truncated: omitted %d bytes; showing first %d and last %d bytes. "+
 		"Rerun with output narrowed in the command itself, for example `| tail -n 200` or `| grep pattern`]\n\n",
 		omitted, len(b.head), len(b.tail))
+	if b.archive.Enabled() {
+		if path, _, err := b.archive.Save(b.full); err == nil {
+			marker = outputarchive.Marker(path, b.total, strings.Count(string(b.full), "\n")+1,
+				len(b.head)+len(b.tail), strings.Count(string(b.head), "\n")+1+strings.Count(string(b.tail), "\n"), label)
+		}
+	}
 	out := make([]byte, 0, len(b.head)+len(marker)+len(b.tail))
 	out = append(out, b.head...)
 	out = append(out, marker...)

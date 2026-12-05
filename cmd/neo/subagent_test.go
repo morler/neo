@@ -19,6 +19,7 @@ import (
 	"github.com/owainlewis/neo/internal/skills"
 	"github.com/owainlewis/neo/internal/subagent"
 	"github.com/owainlewis/neo/internal/tools"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 	"github.com/owainlewis/neo/internal/workflow"
 )
 
@@ -76,7 +77,7 @@ func TestChatAgentToolResolvesTheWindowPerWorkerModel(t *testing.T) {
 			},
 		},
 	}
-	_, _, runner := chatAgentTool(&llmtest.FakeProvider{}, "worker-model", t.TempDir(), t.TempDir(), cfg)
+	_, _, runner := chatAgentTool(&llmtest.FakeProvider{}, "worker-model", t.TempDir(), t.TempDir(), cfg, outputarchive.Store{})
 	if runner.WindowFor == nil {
 		t.Fatal("runner has no window resolver, so a worker would inherit the coordinator's window")
 	}
@@ -103,7 +104,7 @@ func TestChatSystemScopesCapabilityGuidanceToRegisteredTools(t *testing.T) {
 	cfg := &config.Config{}
 	capabilityPhrases := []string{"workflow tool", "agent tool", "subagent"}
 
-	headless, _ := chatSystem(cfg, t.TempDir(), nil, profile.Profile{}, newRegistry("", ""), io.Discard)
+	headless, _ := chatSystem(cfg, t.TempDir(), nil, profile.Profile{}, newRegistry("", "", outputarchive.Store{}), io.Discard)
 	for _, phrase := range capabilityPhrases {
 		if strings.Contains(headless, phrase) {
 			t.Fatalf("headless prompt names %q but has no such tool:\n%s", phrase, headless)
@@ -132,7 +133,7 @@ func TestChatSystemNamesNoUnregisteredTool(t *testing.T) {
 		name string
 		reg  *tools.Registry
 	}{
-		{"headless", newRegistry("", "")},
+		{"headless", newRegistry("", "", outputarchive.Store{})},
 		{"chat", chatRegistry()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -309,5 +310,5 @@ func TestEnvironmentSectionKeepsValuesOnOneLine(t *testing.T) {
 // chatRegistry mirrors what interactive chat registers, so prompt tests see the
 // capability sections a chat session would actually get.
 func chatRegistry() *tools.Registry {
-	return newRegistry("", "", workflow.Tool{}, subagent.AgentTool{}, goal.Tool{})
+	return newRegistry("", "", outputarchive.Store{}, workflow.Tool{}, subagent.AgentTool{}, goal.Tool{})
 }

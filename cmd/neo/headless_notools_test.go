@@ -10,6 +10,7 @@ import (
 	"github.com/owainlewis/neo/internal/config"
 	"github.com/owainlewis/neo/internal/llm"
 	"github.com/owainlewis/neo/internal/tools"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 )
 
 // stubTool stands in for a coordinating tool such as agent or goal: it adds a
@@ -79,19 +80,19 @@ func TestRegistryForNoScriptSurface(t *testing.T) {
 	codeMode := &config.Config{}
 	codeMode.Features.CodeMode = config.CodeModeCodemode
 	codeMode.Features.Script = &off
-	if got := registryFor(codeMode, "", "").Names(); len(got) != 0 {
+	if got := registryFor(codeMode, "", "", outputarchive.Store{}).Names(); len(got) != 0 {
 		t.Fatalf("code mode without script registered %v, want nothing", got)
 	}
 	// The interactive surface supplies coordinating tools, which is why the
 	// guard belongs at the headless entry point rather than in registryFor.
-	withCoordinators := registryFor(codeMode, "", "", stubTools()...)
+	withCoordinators := registryFor(codeMode, "", "", outputarchive.Store{}, stubTools()...)
 	if len(withCoordinators.Names()) == 0 {
 		t.Fatal("coordinating tools should keep the interactive session alive")
 	}
 	classic := &config.Config{}
 	classic.Features.CodeMode = config.CodeModeClassic
 	classic.Features.Script = &off
-	if _, ok := registryFor(classic, "", "").Get("bash"); !ok {
+	if _, ok := registryFor(classic, "", "", outputarchive.Store{}).Get("bash"); !ok {
 		t.Fatal("classic mode without script must keep bash, as before")
 	}
 }

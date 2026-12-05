@@ -8,6 +8,7 @@ import (
 	"github.com/owainlewis/neo/internal/config"
 	"github.com/owainlewis/neo/internal/llm"
 	"github.com/owainlewis/neo/internal/subagent"
+	"github.com/owainlewis/neo/internal/tools/outputarchive"
 )
 
 // subagentBackend resolves the optional worker backend. The zero-value config
@@ -41,7 +42,7 @@ func (p unavailableProvider) Complete(context.Context, llm.Request) (*llm.Respon
 }
 
 // chatAgentTool builds the agent tool for an interactive chat session.
-func chatAgentTool(prov llm.Provider, model, cwd, root string, cfg *config.Config) (subagent.AgentTool, <-chan subagent.Event, *subagent.AgentRunner) {
+func chatAgentTool(prov llm.Provider, model, cwd, root string, cfg *config.Config, archive outputarchive.Store) (subagent.AgentTool, <-chan subagent.Event, *subagent.AgentRunner) {
 	runner := &subagent.AgentRunner{
 		Provider:     prov,
 		DefaultModel: model,
@@ -58,6 +59,7 @@ func chatAgentTool(prov llm.Provider, model, cwd, root string, cfg *config.Confi
 		// cannot use it.
 		Script:   cfg != nil && cfg.ScriptEnabled(),
 		CodeMode: cfg == nil || !cfg.ClassicCodeMode(),
+		Archive:  archive,
 	}
 	sup := subagent.NewSupervisor(runner, subagentBudget(cfg))
 	return subagent.AgentTool{Sup: sup, Dir: cwd}, sup.Events, runner
