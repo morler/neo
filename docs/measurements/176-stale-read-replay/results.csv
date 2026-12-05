@@ -1,0 +1,11 @@
+sample,arm,eligible_bytes,first_chat_bytes,second_chat_bytes,summary_bytes,first_post_summary_bytes,second_post_summary_bytes,total_bytes
+edited-read,raw,76341,159351,159546,159759,712,840,480208
+edited-read,boundary,76341,159351,159546,80441,712,840,400890
+superseded-by-reread,raw,76341,153981,154176,154389,712,840,464098
+superseded-by-reread,boundary,76341,153981,154176,75071,712,840,384780
+current-read,raw,0,84546,84741,84954,712,840,255793
+current-read,boundary,0,84546,84741,84954,712,840,255793
+unknown-script-output,raw,0,159369,159564,159777,712,840,480262
+unknown-script-output,boundary,0,159369,159564,159777,712,840,480262
+long-chain-current,raw,92141,278839,279034,279247,712,840,838672
+long-chain-current,boundary,92141,278839,279034,183329,712,840,742754

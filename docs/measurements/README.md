@@ -28,6 +28,9 @@ For the experimental per-request counters and prefix checks, see the
 For the live decision not to productize compaction-only projection, see
 [#171 continuation quality and input](171-compaction-projection/README.md).
 
+For the offline stale-read share at a compaction boundary, see
+[#176 stale-read replay](176-stale-read-replay/README.md).
+
 For the first-text latency measurement and streaming design note, see
 [#152 first visible text](152-first-text/README.md).
 
